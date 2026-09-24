@@ -1,0 +1,7 @@
+{
+  "name": "fiber-extrusion-device-digital-twin",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix apps/gui run dev"
+  }
+}
