@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState } from 'react'
+import { cloud, downloadExperiment, listExperiments } from '../experiments.js'
+
+function formatWhen(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function formatSpan(seconds) {
+  if (!Number.isFinite(seconds)) return ''
+  if (seconds >= 60) return `${(seconds / 60).toFixed(1)} min`
+  return `${seconds.toFixed(0)} s`
+}
+
+export function ExperimentLibrary({ onOpen }) {
+  const [rows, setRows] = useState(null)
+  const [query, setQuery] = useState('')
+  const [opening, setOpening] = useState('')
+  const [message, setMessage] = useState('')
+
+  useEffect(() => {
+    if (!cloud) return undefined
+    let cancel = false
+    listExperiments()
+      .then((next) => { if (!cancel) setRows(next) })
+      .catch((error) => { if (!cancel) { setRows([]); setMessage(error.message) } })
+    return () => { cancel = true }
+  }, [])
+
+  if (!cloud) return null
+
+  const needle = query.trim().toLowerCase()
+  const shown = (rows || []).filter((row) => {
+    if (!needle) return true
+    return [row.name, row.notes, row.filename].some((value) => String(value || '').toLowerCase().includes(needle))
+  })
+
+  const openRow = async (row) => {
+    setOpening(row.id)
+    setMessage('')
+    try {
+      const text = await downloadExperiment(row.storage_path)
+      onOpen(text, row.filename || `${row.name}.csv`, { title: row.name, note: row.notes || '' })
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setOpening('')
+    }
+  }
+
+  return (
+    <div className="playback-library">
+      <label className="playback-search">
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+          <path d="M10.2 10.2 13 13" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        </svg>
+        <input
+          value={query}
+          placeholder="Search experiments"
+          aria-label="Search experiments"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+      <div className="playback-library-list">
+        {rows === null && <p className="playback-library-status">Loading…</p>}
+        {rows?.length === 0 && <p className="playback-library-status">No experiments yet.</p>}
+        {rows?.length > 0 && shown.length === 0 && <p className="playback-library-status">No matches.</p>}
+        {shown.map((row) => (
+          <button
+            key={row.id}
+            type="button"
+            className="playback-library-item"
+            disabled={opening === row.id}
+            onClick={() => openRow(row)}
+          >
+            <span className="playback-library-name">{row.name}</span>
+            <span className="playback-library-meta">
+              {[formatWhen(row.created_at), formatSpan(row.duration_s), row.filename].filter(Boolean).join(' · ')}
+            </span>
+            {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+          </button>
+        ))}
+        {message && <p className="playback-library-status">{message}</p>}
+      </div>
+    </div>
+  )
+}
+
+export default function Experiments({ onOpen }) {
+  const [open, setOpen] = useState(false)
+  const [rows, setRows] = useState(null)
+  const [opening, setOpening] = useState('')
+  const [message, setMessage] = useState('')
+  const boxRef = useRef(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+    let cancel = false
+    listExperiments()
+      .then((next) => { if (!cancel) setRows(next) })
+      .catch((error) => { if (!cancel) { setRows([]); setMessage(error.message) } })
+    const close = (event) => {
+      if (!boxRef.current?.contains(event.target)) setOpen(false)
+    }
+    const onKey = (event) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      cancel = true
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  if (!cloud) return null
+
+  const openRow = async (row) => {
+    setOpening(row.id)
+    setMessage('')
+    try {
+      const text = await downloadExperiment(row.storage_path)
+      onOpen(text, row.filename || `${row.name}.csv`, { title: row.name, note: row.notes || '' })
+      setOpen(false)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setOpening('')
+    }
+  }
+
+  return (
+    <div className="playback-experiments" ref={boxRef}>
+      <button
+        type="button"
+        className={`playback-cloud ${open ? 'active' : ''}`}
+        aria-label="Experiments"
+        title="Experiments"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4.4 11.5h7.3a2.15 2.15 0 0 0 .25-4.28 3.05 3.05 0 0 0-5.85-.85 1.95 1.95 0 0 0-1.7 5.13z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {open && (
+        <div className="playback-experiments-pop">
+          <div className="playback-experiments-list">
+            {rows === null && <p className="playback-experiments-empty">Loading…</p>}
+            {rows?.length === 0 && <p className="playback-experiments-empty">No experiments yet.</p>}
+            {rows?.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                className="playback-experiments-item"
+                disabled={opening === row.id}
+                onClick={() => openRow(row)}
+              >
+                <span className="playback-experiments-name">{row.name}</span>
+                <span className="playback-experiments-meta">
+                  {[formatWhen(row.created_at), formatSpan(row.duration_s), row.notes].filter(Boolean).join(' · ')}
+                </span>
+              </button>
+            ))}
+          </div>
+          {message && <p className="playback-experiments-message">{message}</p>}
+        </div>
+      )}
+    </div>
+  )
+}

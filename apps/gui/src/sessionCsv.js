@@ -1,0 +1,210 @@
+// Parser for the wide session CSV written by data_retrieval.py (one row every ~0.1 s).
+// Temperature columns are required; the rest are optional.
+
+const ALIASES = {
+  t: ['t_s', 'time_s'],
+  raw: ['temperature_raw_C', 'temperature_raw'],
+  filtered: ['temperature_filtered_C', 'measured_temperature'],
+  setpoint: ['temperature_setpoint_logged_C', 'temperature_setpoint', 'target_temperature_C'],
+  duty: ['heater_duty_pct', 'heater_duty'],
+  diameter: ['diameter_mm'],
+  diameterSet: ['diameter_setpoint_logged_mm'],
+  diameterTarget: ['target_diameter_mm'],
+  // Keyence IG-028, mean over the last 0.6 s.
+  diameterIg: ['ig_mm_mean_window'],
+  spooler: ['spooler_rpm'],
+  spoolerSet: ['spooler_setpoint_rpm'],
+  motorSet: ['motor_setpoint_rpm'],
+  spoolerDuty: ['spooler_duty_pct'],
+  extrusion: ['extrusion_motor_rpm', 'feed_rpm'],
+  extruder: ['extruder_rpm_logged'],
+  fan: ['fan_duty_logged_pct'],
+  fanCmd: ['fan_duty_pct', 'fan_duty'],
+}
+
+// Values shown in the bottom shelf at the cursor.
+const READOUT = [
+  ['temperature_kp', 'temperature Kp', '', 'gain'],
+  ['temperature_ki', 'temperature Ki', '', 'gain'],
+  ['temperature_kd', 'temperature Kd', '', 'gain'],
+  ['target_temperature_C', 'target temperature', '°C', 'temp'],
+  ['heater_open_loop_pwm_pct', 'heater open loop', '%', 'pct'],
+  ['motor_kp', 'motor Kp', '', 'gain'],
+  ['motor_ki', 'motor Ki', '', 'gain'],
+  ['motor_kd', 'motor Kd', '', 'gain'],
+  ['motor_setpoint_rpm', 'motor setpoint', 'rpm', 'rpm'],
+  ['dc_motor_open_loop_pwm_pct', 'motor open loop', '%', 'pct'],
+  ['extrusion_motor_rpm', 'extrusion', 'rpm', 'rpm'],
+  ['fan_duty_pct', 'fan command', '%', 'pct'],
+  ['target_diameter_mm', 'target diameter', 'mm', 'mm'],
+  ['diameter_coefficient_mm_per_px', 'diameter coefficient', 'mm/px', 'coef'],
+  ['device_started', 'device', '', 'bool'],
+  ['heater_open_loop_enabled', 'heater loop', '', 'bool'],
+  ['dc_motor_open_loop_enabled', 'motor open loop on', '', 'bool'],
+  ['dc_motor_close_loop_enabled', 'motor closed loop', '', 'bool'],
+  ['camera_feedback_enabled', 'camera feedback', '', 'bool'],
+  ['cam_erode', 'erode', '', 'bool'],
+  ['cam_dilate', 'dilate', '', 'bool'],
+  ['cam_gaussian', 'gaussian', '', 'bool'],
+  ['cam_binary', 'binary', '', 'bool'],
+  ['cam_canny_lower', 'canny lower', '', 'int'],
+  ['cam_canny_upper', 'canny upper', '', 'int'],
+  ['cam_hough_threshold', 'hough', '', 'int'],
+]
+
+function splitCsv(line) {
+  const out = []
+  let cur = ''
+  let quoted = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (quoted) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i++ }
+        else quoted = false
+      } else cur += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === ',') { out.push(cur); cur = '' }
+    else cur += ch
+  }
+  out.push(cur)
+  return out
+}
+
+function column(header, names) {
+  for (const name of names) {
+    const i = header.indexOf(name)
+    if (i >= 0) return i
+  }
+  return -1
+}
+
+function num(cell) {
+  if (cell == null || cell === '') return NaN
+  const n = Number(cell)
+  return Number.isFinite(n) ? n : NaN
+}
+
+function read(cells, index) {
+  return index < 0 ? NaN : num(cells[index])
+}
+
+function prefer(primary, fallback) {
+  return Number.isFinite(primary) ? primary : fallback
+}
+
+function hold(values) {
+  let last = NaN
+  for (let i = 0; i < values.length; i++) {
+    if (Number.isFinite(values[i])) last = values[i]
+    else if (Number.isFinite(last)) values[i] = last
+  }
+  return values
+}
+
+function asValue(cell, kind) {
+  if (cell == null || String(cell).trim() === '') return null
+  const text = String(cell).trim()
+  if (kind === 'bool') {
+    if (/^(1|true|on|yes)$/i.test(text)) return true
+    if (/^(0|false|off|no)$/i.test(text)) return false
+    return null
+  }
+  const n = Number(text)
+  return Number.isFinite(n) ? n : null
+}
+
+function holdValue(values) {
+  let last = null
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] != null) last = values[i]
+    else if (last != null) values[i] = last
+  }
+  return values
+}
+
+export function parseSessionCsv(text) {
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim())
+  if (lines.length < 2) throw new Error('The CSV has no rows.')
+  const header = splitCsv(lines[0]).map((name) => name.trim())
+  const iT = column(header, ALIASES.t)
+  const iFiltered = column(header, ALIASES.filtered)
+  const iRaw = column(header, ALIASES.raw)
+  const iSet = column(header, ALIASES.setpoint)
+  const iDuty = column(header, ALIASES.duty)
+  const iDiameter = column(header, ALIASES.diameter)
+  const iDiameterSet = column(header, ALIASES.diameterSet)
+  const iDiameterTarget = column(header, ALIASES.diameterTarget)
+  const iDiameterIg = column(header, ALIASES.diameterIg)
+  const iSpooler = column(header, ALIASES.spooler)
+  const iSpoolerSet = column(header, ALIASES.spoolerSet)
+  const iMotorSet = column(header, ALIASES.motorSet)
+  const iSpoolerDuty = column(header, ALIASES.spoolerDuty)
+  const iExtrusion = column(header, ALIASES.extrusion)
+  const iExtruder = column(header, ALIASES.extruder)
+  const iFan = column(header, ALIASES.fan)
+  const iFanCmd = column(header, ALIASES.fanCmd)
+  const readoutIndex = READOUT.map(([name]) => header.indexOf(name))
+  if (iT < 0 || iFiltered < 0) throw new Error('This CSV has no FrED temperature column (temperature_filtered_C).')
+
+  const t = []
+  const raw = []
+  const filtered = []
+  const setpoint = []
+  const duty = []
+  const diameter = []
+  const diameterSet = []
+  const diameterIg = []
+  const spooler = []
+  const spoolerSet = []
+  const spoolerDuty = []
+  const extrusion = []
+  const extruder = []
+  const fan = []
+  const fanCmd = []
+  const readoutValues = READOUT.map(() => [])
+  let nTemp = 0
+  for (let r = 1; r < lines.length; r++) {
+    const cells = splitCsv(lines[r])
+    const time = num(cells[iT])
+    if (!Number.isFinite(time)) continue
+    const rawV = num(cells[iRaw])
+    const filteredV = num(cells[iFiltered])
+    t.push(time)
+    raw.push(rawV)
+    filtered.push(filteredV)
+    setpoint.push(num(cells[iSet]))
+    duty.push(num(cells[iDuty]))
+    diameter.push(read(cells, iDiameter))
+    diameterSet.push(prefer(read(cells, iDiameterSet), read(cells, iDiameterTarget)))
+    diameterIg.push(read(cells, iDiameterIg))
+    spooler.push(read(cells, iSpooler))
+    spoolerSet.push(prefer(read(cells, iSpoolerSet), read(cells, iMotorSet)))
+    spoolerDuty.push(read(cells, iSpoolerDuty))
+    extrusion.push(read(cells, iExtrusion))
+    extruder.push(read(cells, iExtruder))
+    fan.push(read(cells, iFan))
+    fanCmd.push(read(cells, iFanCmd))
+    for (let c = 0; c < READOUT.length; c++) {
+      readoutValues[c].push(readoutIndex[c] < 0 ? null : asValue(cells[readoutIndex[c]], READOUT[c][3]))
+    }
+    if (Number.isFinite(filteredV) || Number.isFinite(rawV)) nTemp++
+  }
+  if (t.length < 2 || !nTemp) throw new Error('This session has no temperature samples.')
+  return {
+    t, raw, filtered, setpoint, duty,
+    diameter: hold(diameter),
+    diameterSet,
+    diameterIg,
+    spooler: hold(spooler),
+    spoolerSet,
+    spoolerDuty: hold(spoolerDuty),
+    extrusion: hold(extrusion),
+    extruder: hold(extruder),
+    fan: hold(fan),
+    fanCmd: hold(fanCmd),
+    readout: READOUT.map(([column, label, unit, kind], i) => ({
+      column, label, unit, kind, values: holdValue(readoutValues[i]),
+    })).filter((field) => field.values.some((value) => value != null)),
+  }
+}

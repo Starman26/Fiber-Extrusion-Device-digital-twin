@@ -1,8 +1,28 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const require = createRequire(import.meta.url)
+const { attachApi } = require('./electron/api.cjs')
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+const ROOT = path.resolve(here, '../..')
+const bundledPython = path.resolve(here, 'build/python/python.exe')
+const python = process.env.PYTHON || (fs.existsSync(bundledPython) ? bundledPython : 'python')
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'model-api',
+      configureServer(server) {
+        attachApi(server.middlewares, { root: ROOT, python })
+      }
+    }
+  ],
   server: {
     host: '127.0.0.1',
     port: 5173,
