@@ -1,0 +1,49 @@
+{
+  "experiment": "exp2b_dc_motor_openloop",
+  "date": "2026-10-05",
+  "source": "retrieval/session_20261005_181339.csv (patched open loop)",
+  "plateaus": [
+    {
+      "duty_pct": 20.0,
+      "rpm": 21.92983202084037,
+      "rpm_std": 2.3666155273612
+    },
+    {
+      "duty_pct": 35.0,
+      "rpm": 30.49461327301084,
+      "rpm_std": 2.193089308247628
+    },
+    {
+      "duty_pct": 50.0,
+      "rpm": 36.65349390645746,
+      "rpm_std": 1.598769817171593
+    },
+    {
+      "duty_pct": 65.0,
+      "rpm": 42.929770494128284,
+      "rpm_std": 0.8513209189987092
+    },
+    {
+      "duty_pct": 80.0,
+      "rpm": 50.80507877603088,
+      "rpm_std": 0.6948000351001278
+    },
+    {
+      "duty_pct": 0.0,
+      "rpm": 0.0,
+      "rpm_std": 0.0
+    }
+  ],
+  "rpm_per_duty_pct": 0.46790433820998983,
+  "rpm_intercept": 13.167340783594089,
+  "dead_zone_duty_pct": -28.141095750398332,
+  "tau_s_per_step": {
+    "20->35": 0.6799999999999999,
+    "35->50": 0.7999999999999999,
+    "50->65": 1.2499999999999998,
+    "65->80": 0.33999999999999997,
+    "80->0": 0.47
+  },
+  "tau_s_free_deceleration": 0.47,
+  "note": "no fiber, no load; closed-loop steady points of exp2 lie on the same line within 1 rpm"
+}

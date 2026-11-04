@@ -6,13 +6,13 @@ from twin.physics import sensors
 
 
 class Camera(Block):
-    """Raspberry Pi vision pipeline of V3.0: pixel quantization (0.0174096 mm/px), median(7), EMA(0.3). fps assumed."""
+    """Raspberry Pi vision pipeline: pixel quantization, median(7), EMA(0.3). MIT GUI: 0.00671 mm/px (calibration before 2026-10-07), 1.7 samples/s measured; sigma_px assumed."""
     INPUTS = ("fiber_diameter", "t")
     OUTPUTS = ("measured_diameter",)
     HEALTH_RANGE = {"bias": (None, None), "noise_mult": (0.0, None), "dropout": (0.0, 1.0)}
 
     def default_params(self):
-        return {"mm_per_px": 0.0174096, "fps": 30.0, "sigma_px": 0.5, "median_window": 7, "alpha": 0.3}
+        return {"mm_per_px": 0.00671, "fps": 1.7, "sigma_px": 0.5, "median_window": 7, "alpha": 0.3}
 
     def default_health(self):
         return {"bias": 0.0, "noise_mult": 1.0, "dropout": 0.0}

@@ -1,10 +1,41 @@
+# Python
 .venv/
-node_modules/
-dist/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Node / GUI build
+node_modules/
+dist/
+apps/gui/build/
+apps/gui/release/
+*.exe
+
+# Generated results
 outputs/
+
+# Recorded device sessions (large, kept locally and in Supabase)
+validation/data/retrieval/
+
+# Secrets (keep the example)
+.env
+.env.*
+!.env.example
+
+# Archives
+*.zip
+
+# Editors and local tools
 .vscode/
 .idea/
+.claude/
+
+# OS files
 Thumbs.db
+desktop.ini
+.DS_Store
+._*
+
+# Logs
+*.log
+npm-debug.log*

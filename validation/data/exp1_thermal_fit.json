@@ -1,0 +1,19 @@
+{
+  "experiment": "exp1_heater_openloop_25_40_0",
+  "date": "2026-10-05",
+  "T_amb_C": 21.7,
+  "tau_s": 20.0,
+  "K2_C_per_s_per_unit_duty": 0.92,
+  "hA_over_Cth_1_per_s": 0.00093,
+  "K1_1_per_K3_s": 3.72e-12,
+  "duty_pct_to_hold_93C": 11.7,
+  "replay_rmse_C": 1.36,
+  "notes": [
+    "least squares on smoothed dT/dt of eq. 70 with delayed losses; replay with recorded duty",
+    "tau is weakly identified: RMSE 1.36 C at 20 s vs 1.14 C at 54 s; the 15 s rise after cutting the duty supports 15-20 s",
+    "hA/Cth and K1 are not separable in 22-118 C: only their sum at the operating point is reliable",
+    "MATLAB placeholders (K2 1.33, hA/Cth 0.006, K1 1.68e-11, tau 5) give RMSE 39 C on the same replay",
+    "reproduced in MATLAB (validation/matlab/identify_thermal.m): K2 0.921, hA/Cth 0.00092, K1 3.84e-12, RMSE 1.38 C; the effective loss is the secant (Ktheta + K1*(T^4-Tamb^4)/(T-Tamb)) at 93 C"
+  ],
+  "effective_loss_coefficient_at_93C_1_per_s_secant": 0.0015
+}

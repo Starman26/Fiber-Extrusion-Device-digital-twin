@@ -2,6 +2,8 @@
 from twin.components import (FeedStepper, Nozzle, Heater, Thermistor, DCMotor, Encoder,
                              Spool, Fans, FilamentTemperature, Spinline, Camera)
 from twin.control.loops import SETPOINTS
+from twin.control.mit_loops import SETPOINTS as SETPOINTS_MIT, TEMPERATURE_GAINS, MOTOR_GAINS, MOTOR_CALIBRATION
+from twin.physics import fred_model
 
 
 def term(sign, expr, name, source="internal"):
@@ -18,7 +20,44 @@ def param(name, value, unit, source):
 
 CONTROL = [
     {
-        "id": "temperature_loop", "group": "Control", "title": "Temperature PID",
+        "id": "mit_temperature_loop", "group": "Control", "title": "Temperature PID (MIT GUI)",
+        "summary": "controller.py on the Raspberry Pi: sets the heater duty (%) from the filtered temperature. Default profile of the twin.",
+        "inputs": ["measured_temperature"], "outputs": ["heater_pwm"], "health": [],
+        "params": [
+            param("setpoint", SETPOINTS_MIT["temperature"], "degC", "user"),
+            param("Kp", TEMPERATURE_GAINS["kp"], "%/degC", "firmware"), param("Ki", TEMPERATURE_GAINS["ki"], "%/(degC s)", "firmware"),
+            param("Kd", TEMPERATURE_GAINS["kd"], "% s/degC", "firmware"), param("Ts", 0.1, "s", "firmware"),
+            param("output range", "0 - 100", "% duty", "firmware"), param("first dt", "0 (bug: time since start)", "s", "firmware"),
+        ],
+        "equations": [
+            equation("e", [term("+", "T_sp", "setpoint", "user"), term("-", "T_meas", "filtered temperature", "Thermistor")]),
+            equation("u_h", [term("+", "Kp e", "proportional"), term("+", "Ki ∫e dt", "integral, no clamp"),
+                             term("-", "Kd dT_meas/dt", "derivative on measurement")],
+                     note="Output clamped to [0, 100] %. The GUI's first sample integrates e over the time since program start (windup); first_dt reproduces it."),
+        ],
+    },
+    {
+        "id": "mit_spooler_loop", "group": "Control", "title": "Spooler PID (MIT GUI)",
+        "summary": "spooler.py: PID on rpm, output in rpm mapped to duty with the calibration line. No diameter loop in this GUI.",
+        "inputs": ["target_rpm", "measured_rpm"], "outputs": ["motor_pwm"], "health": [],
+        "params": [
+            param("setpoint", SETPOINTS_MIT["rpm"], "rpm", "user"),
+            param("Kp", MOTOR_GAINS["kp"], "-", "firmware"), param("Ki", MOTOR_GAINS["ki"], "1/s", "firmware"), param("Kd", MOTOR_GAINS["kd"], "s", "firmware"),
+            param("Ts", 0.1, "s", "firmware"), param("integral limit", 100.0, "rpm s", "firmware"),
+            param("calibration slope", round(MOTOR_CALIBRATION["slope"], 4), "%/rpm", "firmware"),
+            param("calibration intercept", round(MOTOR_CALIBRATION["intercept"], 2), "%", "firmware"),
+            param("output range", "0 - 100", "% duty", "firmware"),
+        ],
+        "equations": [
+            equation("e", [term("+", "rpm_sp", "setpoint", "user"), term("-", "rpm_meas", "measured rpm", "Encoder")]),
+            equation("n_out", [term("+", "Kp e", "proportional"), term("+", "Ki ∫e dt", "integral, clamped to ±100"),
+                               term("+", "Kd de/dt", "derivative on error")]),
+            equation("u_m", [term("+", "slope n_out + intercept", "calibration line (stale since the electronics change)")],
+                     note="Clamped to [0, 100] %."),
+        ],
+    },
+    {
+        "id": "temperature_loop", "group": "Control", "title": "Temperature PID (V3.0)",
         "summary": "Sets the heater PWM from the measured hot-end temperature.",
         "inputs": ["measured_temperature"], "outputs": ["heater_pwm"], "health": [],
         "params": [
@@ -35,7 +74,7 @@ CONTROL = [
         ],
     },
     {
-        "id": "diameter_loop", "group": "Control", "title": "Diameter PID (outer loop)",
+        "id": "diameter_loop", "group": "Control", "title": "Diameter PID (V3.0 outer loop)",
         "summary": "Cascade: sets the target rpm of the motor loop from the measured diameter.",
         "inputs": ["measured_diameter"], "outputs": ["target_rpm"], "health": [],
         "params": [
@@ -54,7 +93,7 @@ CONTROL = [
         ],
     },
     {
-        "id": "motor_loop", "group": "Control", "title": "Motor PID (inner loop)",
+        "id": "motor_loop", "group": "Control", "title": "Motor PID (V3.0 inner loop)",
         "summary": "Tracks the target rpm by setting the motor PWM.",
         "inputs": ["target_rpm", "measured_rpm"], "outputs": ["motor_pwm"], "health": [],
         "params": [
@@ -81,40 +120,45 @@ BLOCKS = [
     },
     {
         "id": "heater", "cls": Heater, "group": "Physics", "title": "Heater (hot-end)",
-        "summary": "Lumped thermal mass: cartridge, block and nozzle.",
-        "units": {"K": "degC/PWM", "tau": "s", "T_amb": "degC", "efficiency": "-"},
-        "sources": {"K": "assumed", "tau": "assumed", "T_amb": "assumed"},
+        "summary": "Lumped thermal mass with delayed losses. Level 1, identified on the MIT FrED (exp1, 2026-10-05).",
+        "units": {"K2": "degC/s per unit duty", "K_conv": "1/s", "K1": "1/(K^3 s)", "K_feed": "1/(s mm/s)", "tau": "s", "T_amb": "degC", "u_max": "%", "efficiency": "-"},
+        "sources": {"K2": "identified", "K_conv": "identified", "K1": "identified", "K_feed": "assumed", "tau": "identified", "T_amb": "measured", "u_max": "firmware"},
         "equations": [
-            equation("τ dT/dt", [term("+", "K η u_h", "heater input", "Temperature PID"),
-                                 term("-", "(T - T_amb)", "heat loss to ambient")]),
-            equation("dT/dt", [term("+", "K₂ u_h", "heater input", "Temperature PID"),
-                               term("-", "(hA/C_th)(T - T_amb)", "convective loss"),
-                               term("-", "(c_f K_m u_f/C_th)(T - T_amb)", "feed cooling", "Feed stepper"),
-                               term("-", "K₁(T⁴ - T_amb⁴)", "radiative loss")],
-                     level=1, active=False, note="Requires identification of K₂, hA/C_th, K₁ and the feed cooling gain."),
+            equation("T_τ", [term("+", "T(t - τ)", "delayed hot-end temperature")]),
+            equation("dT/dt", [term("+", "K₂ η u_h / u_max", "heater input", "Temperature PID"),
+                               term("-", "K_conv (T_τ - T_amb)", "convective loss"),
+                               term("-", "K_feed v_f (T_τ - T_amb)", "feed cooling", "Feed stepper"),
+                               term("-", "K₁ (T_τ⁴ - T_amb⁴)", "radiative loss, kelvin")],
+                     level=1, note="Replay of exp1 with the recorded duty: RMSE 1.4 degC. K_conv and K₁ are not separable below 120 degC; only their sum at the operating point is reliable."),
+            equation("τ dT/dt", [term("+", "K η u_h", "heater input"), term("-", "(T - T_amb)", "heat loss to ambient")],
+                     level=0, active=False, note="Level 0, replaced."),
         ],
     },
     {
         "id": "nozzle", "cls": Nozzle, "group": "Physics", "title": "Nozzle",
-        "summary": "Melts the rod and delivers the volumetric flow rate.",
-        "units": {"rod_diameter": "mm", "T_melt": "degC", "T_ok": "degC", "clog": "-"},
-        "sources": {"rod_diameter": "measured", "T_melt": "assumed", "T_ok": "assumed"},
+        "summary": "Melts the rod and delivers the volumetric flow rate. k_flow 0.39 is a provisional factor identified on the Keyence IG-028 run of 2026-10-22 at one operating point (feed 0.2 rpm, spool 39 rpm, 97.8 degC): it absorbs the unmeasured stepper advance, spool radius/transmission or melt efficiency.",
+        "units": {"rod_diameter": "mm", "T_melt": "degC", "T_ok": "degC", "k_flow": "-", "clog": "-"},
+        "sources": {"rod_diameter": "measured", "T_melt": "assumed", "T_ok": "identified 2026-10-22 22:06", "k_flow": "identified"},
         "equations": [
             equation("η_m", [term("+", "clip((T - T_melt)/(T_ok - T_melt), 0, 1)", "melt efficiency", "Heater")]),
             equation("Q", [term("+", "(π/4) D_r² v_f", "volume fed by the rod", "Feed stepper"),
-                           term("×", "η_m", "melt efficiency", "Heater"), term("×", "(1 - clog)", "clogging", "health")]),
+                           term("×", "η_m", "melt efficiency", "Heater"), term("×", "(1 - clog)", "clogging", "health"),
+                           term("×", "k_flow", "flow factor, IG-028 run 2026-10-22", "identified")],
+                     note="Measured 0.254 mm vs 0.403 mm predicted at feed 0.2 rpm / spool 39 rpm -> k = (0.254/0.403)^2 = 0.39 (IQR 0.32-0.45). Provisional until advance_per_rev is measured and the IG gain is calibrated near 0.25 mm."),
         ],
     },
     {
         "id": "motor", "cls": DCMotor, "group": "Actuators", "title": "DC motor",
-        "summary": "Drives the take-up spool.",
-        "units": {"K": "rpm/PWM", "tau": "s", "friction": "-"}, "sources": {"K": "assumed", "tau": "assumed"},
+        "summary": "Drives the take-up spool. Level 1: static duty-to-rpm line with dead zone and a first-order lag, identified without fiber (exp2b, 2026-10-05).",
+        "units": {"K": "rpm per % duty", "rpm0": "rpm", "u_min": "%", "u_width": "%", "tau": "s", "friction": "-"},
+        "sources": {"K": "identified", "rpm0": "identified", "u_min": "identified", "u_width": "assumed", "tau": "identified"},
         "equations": [
-            equation("τ d(rpm)/dt", [term("+", "(K / friction) u_m", "motor drive", "Motor PID"), term("-", "rpm", "speed decay")]),
-            equation("L di/dt", [term("+", "u_m", "applied voltage", "Motor PID"), term("-", "R i", "resistive drop"),
-                                 term("-", "K_e ω", "back-EMF")], level=1, active=False),
-            equation("J dω/dt", [term("+", "K_t i", "electromagnetic torque"), term("-", "b ω", "viscous friction")],
-                     level=1, active=False, note="Requires a current sensor to identify R, L, K_e, K_t, J and b."),
+            equation("n_ss", [term("+", "(K u_m + n₀)", "static line, 20-80 % duty", "Spooler PID"),
+                              term("×", "clip((u_m - u_min)/u_w, 0, 1)", "dead zone below u_min"), term("÷", "friction", "health")], level=1),
+            equation("τ dn/dt", [term("+", "n_ss", "steady speed"), term("-", "n", "speed")], level=1,
+                     note="τ 0.3-0.5 s from the free deceleration 80 -> 0 %; sampling 0.2 s on the device. Loaded (fiber) the same rpm needs the same duty within 1 rpm."),
+            equation("L di/dt", [term("+", "u_m", "applied voltage"), term("-", "R i", "resistive drop"),
+                                 term("-", "K_e ω", "back-EMF")], level=2, active=False, note="Needs a current sensor (not installed)."),
         ],
     },
     {
@@ -148,17 +192,22 @@ BLOCKS = [
     },
     {
         "id": "spinline", "cls": Spinline, "group": "Physics", "title": "Spinline",
-        "summary": "Draw zone where the fiber diameter is set.",
-        "units": {}, "sources": {},
+        "summary": "Draw zone where the fiber diameter is set. Level 1 identified on the IG-028 run of 2026-10-22 22:06 (9 plateaus, 39 rpm, feed 0.2, hot-end 78-107 degC, fan 0-90 %): the fan thins the fiber, the hot-end temperature barely matters.",
+        "units": {"d_max": "mm", "c_T": "1/degC", "c_fan": "-", "T_ref": "degC", "fan_ref": "-", "tau_d": "s",
+                  "v_min": "mm/s", "v_band": "mm/s", "tau_off": "s", "k_sync": "-"},
+        "sources": {"d_max": "assumed", "c_T": "identified", "c_fan": "identified", "T_ref": "identified", "fan_ref": "identified", "tau_d": "identified",
+                    "v_min": "assumed", "v_band": "assumed", "tau_off": "assumed", "k_sync": "observer"},
         "equations": [
-            equation("d", [term("+", "√(4 Q / (π v_t))", "mass conservation", "Nozzle, Spool")],
-                     note="Quasi-static. Filament temperature is received but not used at level 0."),
+            equation("d_m", [term("+", "√(4 Q / (π v_t))", "mass conservation", "Nozzle, Spool")],
+                     note="Capped at the nozzle diameter d_max. Level 0 output."),
+            equation("d*", [term("+", "d_m", "mass conservation"), term("×", "1 + c_T (T - T_ref) + c_fan (u_a - u_ref)", "draw factor", "Heater, Fans")],
+                     level=1, note="Clipped to [0.5, 1.5]. c_fan = -0.117: -11.7 % from fan 0 to 100 % (leave-one-plateau-out -5..-13 %). c_T = +0.0018 1/degC: +1.8 % per 10 degC, not significant (0.6..5.8 % per 10 degC), so the heater does not move the mean diameter between 78 and 107 degC. That run was ~15 % thicker than the 00:23 run at the same inputs (fan 30 %): day-to-day offset not yet explained."),
+            equation("dd/dt", [term("+", "(d* - d) / τ_d", "first-order draw dynamics")], level=1,
+                     note="τ_d 25 s identified: the IG diameter reached 63 % of a fan step after 23, 27 and 33 s (one step in 3 s). Includes the filament's thermal lag."),
             equation("dd/dt", [term("+", "(d_n - d) / τ_d", "nozzle relaxation"),
                                term("-", "K_p K_v ω / μ(T_f)", "draw-down stretching", "Spool, Filament temperature"),
                                term("-", "ρ (π/4) d² g L_f / μ(T_f)", "gravitational sag", "Filament temperature")],
-                     level=1, active=False, note="Does not depend on the feed; pending agreement with the lab."),
-            equation("μ(T_f)", [term("+", "K_μ exp(E_a / (R_g T_f))", "Arrhenius viscosity", "Filament temperature")],
-                     level=1, active=False),
+                     level=2, active=False, note="Reference model eq. 68 (FrED_modeling.pdf): does not conserve mass nor depend on the feed; kept for comparison."),
         ],
     },
     {
@@ -192,6 +241,25 @@ BLOCKS = [
         "equations": [
             equation("px", [term("+", "round((d + bias) / 0.0174 + noise)", "pixel width", "Spinline")]),
             equation("d_meas", [term("+", "0.0174 × EMA(median₇(px))", "median and EMA filters")]),
+        ],
+    },
+]
+
+REFERENCE = [
+    {
+        "id": "reference_model", "group": "Reference", "title": "FrED nonlinear model (MATLAB port)",
+        "summary": "Five coupled ODEs of FrED_modeling.pdf (eqs. 68-72) in SI units, as in modelo_FrED.m. Hot-end losses use T(t - τ).",
+        "inputs": list(fred_model.INPUTS), "outputs": list(fred_model.STATES), "health": [],
+        "params": [param(k, v, fred_model.UNITS[k], "matlab") for k, v in fred_model.PARAMS.items()],
+        "equations": [
+            equation("dd/dt", [term("+", "(d_n - d)/τ_d", "nozzle relaxation"),
+                               term("-", "[K_p K_v ω + ρ (π/4) d² g L_f] / μ(T_f)", "draw-down and gravitational sag")]),
+            equation("dT_f/dt", [term("+", "α_f (T - T_f)", "hot-end heating"), term("-", "K_cf u_a (T_f - T_amb)", "fan cooling")]),
+            equation("dT/dt", [term("-", "(hA + c_f K_m u_f)/C_th (T(t-τ) - T_amb)", "convection and feed"),
+                               term("-", "K_1 (T⁴(t-τ) - T_amb⁴)", "radiation"), term("+", "K_2 u_h", "heater")]),
+            equation("di/dt", [term("-", "(R/L) i", "resistive drop"), term("-", "(K_e/L) ω", "back-EMF"), term("+", "u_m/L", "voltage")]),
+            equation("dω/dt", [term("+", "(K_t/J) i", "electromagnetic torque"), term("-", "(b/J) ω", "viscous friction")]),
+            equation("μ(T_f)", [term("+", "K_μ exp(E_a/(R_g T_f))", "Arrhenius viscosity")]),
         ],
     },
 ]
@@ -235,5 +303,70 @@ def describe_block(entry):
             "params": params, "health": health, "equations": entry["equations"]}
 
 
+LATEX = {
+    "mit_temperature_loop": [
+        r"e = T_{sp} - T_{meas}",
+        r"u_h = \operatorname{clip}\left(K_p\, e + K_i \int e\, dt - K_d \frac{dT_{meas}}{dt},\; 0,\; 100\right)",
+    ],
+    "mit_spooler_loop": [
+        r"e = n_{sp} - n_{meas}",
+        r"n_{out} = K_p\, e + K_i\, \operatorname{clip}\left(\int e\, dt,\; -100,\; 100\right) + K_d \frac{de}{dt}",
+        r"u_m = \operatorname{clip}\left(2.538\, n_{out} - 51.30,\; 0,\; 100\right)",
+    ],
+    "temperature_loop": [
+        r"e = T_{sp} - T_{meas}",
+        r"u_h = \operatorname{clip}\left(K_p\, e + K_i \int e\, dt - K_d \frac{dT_{meas}}{dt},\; 2,\; 15\right)",
+    ],
+    "diameter_loop": [
+        r"e = s\,(d_{sp} - d_{meas})",
+        r"\mathrm{rpm}_{sp} = \operatorname{clip}\left(30 + K_p\, e - K_d\, s\, \frac{d\, d_{meas}}{dt},\; 1,\; 60\right)",
+    ],
+    "motor_loop": [
+        r"e = \mathrm{rpm}_{sp} - \mathrm{rpm}_{meas}",
+        r"u_m = \operatorname{clip}\left(K_p\, e + K_i \int e\, dt,\; 0,\; 255\right)",
+    ],
+    "thermistor": [
+        r"R_{ntc} = R_0 \exp\left(B\left(\frac{1}{T} - \frac{1}{T_0}\right)\right)",
+        r"T_{meas}[k] = T_{meas}[k-1] + \alpha\left(T_{adc} - T_{meas}[k-1]\right)",
+    ],
+    "encoder": [
+        r"\mathrm{rpm}_{meas} = \frac{|\Delta \mathrm{counts}|}{4704\, T_s} \cdot 60",
+    ],
+    "camera": [
+        r"px = \operatorname{round}\left(\frac{d + \mathrm{bias}}{0.0174} + \mathrm{noise}\right)",
+        r"d_{meas} = 0.0174 \cdot \operatorname{EMA}\left(\operatorname{median}_7(px)\right)",
+    ],
+    "quality": [
+        r"C_{pk} = \frac{\min(USL - \mu_d,\; \mu_d - LSL)}{3\sigma_d}",
+        r"Y = \frac{100}{N} \sum_{k=1}^{N} \mathbb{1}\left(|d[k] - d_{sp}| \le \delta\right)",
+        r"e_d = \mu_d - d_{sp}",
+    ],
+    "reference_model": [
+        r"\frac{d\,d}{dt} = \frac{d_n - d}{\tau_d} - \frac{1}{\mu(T_f)}\left[K_p K_v\, \omega + \rho\,\frac{\pi}{4}\, d^{2} g L_f\right]",
+        r"\frac{d\,T_f}{dt} = \alpha_f\left(T - T_f\right) - K_{cf}\, u_a \left(T_f - T_{amb}\right)",
+        r"\frac{d\,T}{dt} = -\frac{hA + c_f K_m u_f}{C_{th}}\left(T(t-\tau) - T_{amb}\right) - K_1\left(T^{4}(t-\tau) - T_{amb}^{4}\right) + K_2\, u_h",
+        r"\frac{d\,i}{dt} = -\frac{R}{L}\, i - \frac{K_e}{L}\, \omega + \frac{1}{L}\, u_m",
+        r"\frac{d\,\omega}{dt} = \frac{K_t}{J}\, i - \frac{b}{J}\, \omega",
+        r"\mu(T_f) = K_{\mu}\, e^{E_a / (R_g T_f)}",
+    ],
+    "health_index": [
+        r"m_{diameter} = 1 - \frac{|d - d_{sp}|}{tol_d}",
+        r"m_{temperature} = \frac{T_{max} - T}{T_{max} - T_{sp}}",
+        r"m_{heater} = \frac{15 - u_h}{15 - u_{h,nom}}",
+        r"m_{motor} = \frac{255 - u_m}{255 - u_{m,nom}}",
+        r"HI = \min\left(m_{diameter},\; m_{temperature},\; m_{heater},\; m_{motor}\right)",
+    ],
+}
+
+ORIGIN = {"Control": "Defined by the device software (MIT GUI or V3.0 firmware)", "Sensors": "Defined by the FrED V3.0 firmware",
+          "Metrics": "Defined by the digital twin", "Actuators": "", "Physics": "",
+          "Reference": "Port of modelo_FrED.m (Ángeles & Ponce) in twin/physics/fred_model.py"}
+
+
 def build_catalog():
-    return {"setpoints": SETPOINTS, "components": CONTROL + [describe_block(b) for b in BLOCKS] + METRICS}
+    components = CONTROL + [describe_block(b) for b in BLOCKS] + REFERENCE + METRICS
+    for c in components:
+        c["origin"] = ORIGIN[c["group"]]
+        for eq, latex in zip(c["equations"], LATEX.get(c["id"], [])):
+            eq["latex"] = latex
+    return {"setpoints": SETPOINTS, "components": components}

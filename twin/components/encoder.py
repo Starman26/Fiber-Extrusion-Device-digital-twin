@@ -5,13 +5,13 @@ from twin.physics import sensors
 
 
 class Encoder(Block):
-    """LS7366R quadrature counter as read by V3.0: 4704 counts/rev sampled every 10 ms, absolute value."""
+    """LS7366R quadrature counter: 4704 counts/rev, absolute value. MIT GUI samples every 0.1 s (V3.0: 10 ms)."""
     INPUTS = ("rpm", "t")
     OUTPUTS = ("measured_rpm",)
     HEALTH_RANGE = {"missed_counts": (0.0, 1.0)}
 
     def default_params(self):
-        return {"counts_per_rev": 4704.0, "Ts": 0.01}
+        return {"counts_per_rev": 4704.0, "Ts": 0.1}
 
     def default_health(self):
         return {"missed_counts": 0.0}

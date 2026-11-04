@@ -9,7 +9,7 @@ class FilamentTemperature(Block):
     HEALTH_RANGE = {}
 
     def default_params(self):
-        return {"alpha_f": 1.0, "K_cf": 2.0, "T_amb": 25.0}
+        return {"alpha_f": 1.0, "K_cf": 2.0, "T_amb": 21.7}
 
     def initial_state(self):
         return {"T_f": self.params["T_amb"]}

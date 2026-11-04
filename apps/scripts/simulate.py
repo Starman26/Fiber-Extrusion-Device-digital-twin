@@ -12,7 +12,8 @@ import argparse
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, ROOT)
 
 from twin import FrEDTwin, Fault, quality
 
@@ -46,8 +47,15 @@ def build_parser():
     p.add_argument("--every", type=float, default=20.0, help="print interval [s]")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--warmup", type=float, default=60.0, help="time excluded from metrics and failure detection [s]")
-    p.add_argument("--d-sp", type=float, default=None, help="diameter setpoint [mm], default 1.00")
-    p.add_argument("--t-sp", type=float, default=None, help="temperature setpoint [C], default 120")
+    p.add_argument("--machine", choices=("mit", "v3"), default="mit", help="control loops and sensor timing: MIT GUI (default) or V3.0 firmware")
+    p.add_argument("--d-sp", type=float, default=None, help="diameter setpoint [mm], default 0.35 (mit)")
+    p.add_argument("--t-sp", type=float, default=None, help="temperature setpoint [C], default 93 (mit)")
+    p.add_argument("--rpm-sp", type=float, default=None, help="spooler setpoint [rpm], default 30")
+    p.add_argument("--feed", type=float, default=None, help="extrusion stepper speed [rpm], default 0.2 (mit)")
+    p.add_argument("--kp", type=float, default=None, help="temperature PID Kp (mit)")
+    p.add_argument("--ki", type=float, default=None, help="temperature PID Ki (mit)")
+    p.add_argument("--kd", type=float, default=None, help="temperature PID Kd (mit)")
+    p.add_argument("--first-dt", type=float, default=None, help="replicate the GUI windup: seconds before the loop was started (mit)")
     p.add_argument("--delta", type=float, default=0.05, help="diameter tolerance [mm]")
     p.add_argument("--set", action="append", default=[], metavar="block.param=value", help="override a param or health value")
     p.add_argument("--fault", action="append", default=[], metavar="block.param=value@t[:mode[:duration]]",
@@ -55,15 +63,20 @@ def build_parser():
     p.add_argument("--firmware-sign", action="store_true", help="close the diameter loop with the firmware sign")
     p.add_argument("--no-stop", action="store_true", help="keep running after the failure criterion is met")
     p.add_argument("--csv", default=None, help="save the full log to this path")
+    p.add_argument("--handcoded", action="store_true", help="use the reference physics in twin/components instead of twin/model_definition.py")
     return p
 
 
 def main():
     args = build_parser().parse_args()
+    gains = {k: v for k, v in (("kp", args.kp), ("ki", args.ki), ("kd", args.kd)) if v is not None}
     twin = FrEDTwin(faults=[parse_fault(f) for f in args.fault], seed=args.seed, t_end=args.t_end,
                     warmup=args.warmup, diameter_sign=1.0 if args.firmware_sign else -1.0,
-                    fail_hold=float("inf") if args.no_stop else 10.0,
-                    diameter_setpoint=args.d_sp, temperature_setpoint=args.t_sp)
+                    fail_hold=float("inf") if args.no_stop else 10.0, machine=args.machine,
+                    diameter_setpoint=args.d_sp, temperature_setpoint=args.t_sp, rpm_setpoint=args.rpm_sp, feed_rpm=args.feed,
+                    temperature_gains=gains, first_dt=args.first_dt,
+                    physics="handcoded" if args.handcoded else "model")
+    print(f"machine: {args.machine}  physics: {'twin/components (hand-coded reference)' if args.handcoded else 'twin/model_definition.py'}")
     for block, param, value in map(parse_override, args.set):
         blk = twin.blocks[block]
         target = blk.params if param in blk.params else blk.health

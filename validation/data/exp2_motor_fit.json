@@ -1,0 +1,28 @@
+{
+  "experiment": "exp2_dc_motor_steps",
+  "date": "2026-10-05",
+  "closed_loop_source": "retrieval/session_20261005_174946.csv",
+  "open_loop": "unusable: spooler.py open loop clamps negative rpm to 0 (sign bug); repeat after data_retrieval patch",
+  "static_duty_to_rpm_unloaded": {
+    "duty_pct": [
+      0,
+      16.7,
+      33.2,
+      68.8
+    ],
+    "rpm": [
+      0,
+      20,
+      30,
+      45
+    ],
+    "note": "from closed-loop steady states; calibration.yaml (2.54 rpm->duty, -51.3) is stale"
+  },
+  "tau_s": null,
+  "tau_note": "not resolved from closed-loop data: the replay RMSE prefers 1 s but the rpm oscillation is encoder noise fed back through the PID, which biases that estimate; step settling in 2-4 s under the PID is consistent with 0.2-1 s. Open-loop repeat needed.",
+  "replay_rmse_rpm": 1.4416474351551414,
+  "tau_range_s": [
+    0.2,
+    1.0
+  ]
+}

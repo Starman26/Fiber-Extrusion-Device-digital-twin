@@ -1,0 +1,43 @@
+{
+  "experiment": "exp2b_dc_motor_openloop",
+  "source": "retrieval/session_20261005_181339.csv",
+  "method": "plateau means (last 50 % of each hold), polyfit degree 1, tau by grid search of a first-order step fit",
+  "plateaus": {
+    "duty_pct": [
+      20,
+      35,
+      50,
+      65,
+      80,
+      0
+    ],
+    "rpm": [
+      21.879549417832006,
+      30.544774533864796,
+      36.68955901114623,
+      42.9613006859184,
+      50.846800263638457,
+      0
+    ],
+    "rpm_std": [
+      2.3582945781889815,
+      2.2612714768034694,
+      1.6092357286624108,
+      0.86356378394404876,
+      0.699739312078933,
+      0
+    ]
+  },
+  "rpm_per_duty_pct": 0.46900685229111011,
+  "rpm_intercept": 13.13405416792448,
+  "tau_s_per_step": {
+    "x20__35": 0.8,
+    "x35__50": 1.05,
+    "x50__65": 1.35,
+    "x65__80": 0.38,
+    "x80__0": 0.53
+  },
+  "tau_s_median": 0.8,
+  "tau_s_adopted": 0.4,
+  "dead_zone_duty_pct_estimate": 15
+}

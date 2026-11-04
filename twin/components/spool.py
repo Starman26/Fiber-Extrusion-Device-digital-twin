@@ -3,13 +3,13 @@ from twin.physics import kinematics
 
 
 class Spool(Block):
-    """Take-up spool. r0 measured (core diameter 10 mm); transmission_ratio and width assumed."""
+    """Take-up spool. r0 7.6 mm (DIAMETER_SPOOL 15.2 mm in spooler.py); transmission_ratio and width assumed."""
     INPUTS = ("rpm", "fiber_diameter")
     OUTPUTS = ("take_up_speed", "spool_radius")
     HEALTH_RANGE = {"belt_slip": (0.0, 1.0)}
 
     def default_params(self):
-        return {"r0": 5.0, "transmission_ratio": 1.0, "width": 40.0}
+        return {"r0": 7.6, "transmission_ratio": 1.0, "width": 40.0}
 
     def default_health(self):
         return {"belt_slip": 0.0}
