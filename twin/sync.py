@@ -1,18 +1,14 @@
-"""Keeps the twin synchronized with the real FrED, row by row: the same code for a recorded session and a live one.
+"""Shadow twin that follows the real FrED row by row (recorded or live sessions).
 
-ShadowTwin runs two copies of FrEDTwin on the run inputs read from the device rows (data_retrieval.py columns):
-  free    driven only by the inputs (setpoints, gains, loop modes, feed, fan). real - free is the residual: it grows
-          when the machine stops behaving like the model (a fault, a drift)
-  synced  the same, plus a DiameterObserver that pulls its spinline towards the IG-028 measurement, so it follows the
-          machine at every timestamp and can predict ahead from the current state
+ShadowTwin runs two FrEDTwin copies on the run inputs of each device row (data_retrieval.py columns):
+  free    inputs only; real - free is the residual
+  synced  plus a DiameterObserver on the spinline
 
-Run inputs are taken from each row as compare_json.derive does for a session (row_inputs). Numeric settings are applied
-once they have held for `debounce_s` (the GUI spinboxes apply every intermediate value while typing); loop modes at once.
-The twin clock is the device clock: the twins advance to each row's t_s, never to the PC's wall clock.
+Numeric inputs apply after holding for debounce_s, loop modes at once. Twin time is the device clock (row t_s).
 
     shadow = ShadowTwin()
-    for row in rows:                      # dicts with data_retrieval.py columns
-        out = shadow.advance(row)         # twin columns at row["t_s"]
+    for row in rows:
+        out = shadow.advance(row)
 """
 import math
 
@@ -25,7 +21,7 @@ FIRST_COLUMN = {"temperature_setpoint": ("target_temperature_C", "temperature_se
                 "diameter_setpoint": ("target_diameter_mm", "diameter_setpoint"),
                 "feed_rpm": ("extrusion_motor_rpm", "feed_rpm"), "fan_pwm": ("fan_duty_pct", "fan_duty")}
 
-# twin row -> output column (device names; the caller adds the _twin / _sync suffix)
+# twin signal -> device column name; advance() adds _twin / _sync
 OUT = {"measured_temperature": "temperature_filtered_C", "measured_rpm": "spooler_rpm", "heater_pwm": "heater_duty_pct",
        "motor_pwm": "spooler_duty_pct", "fiber_diameter": "fiber_diameter_mm", "flow_rate": "flow_rate_mm3_s",
        "take_up_speed": "take_up_speed_mm_s"}
@@ -46,7 +42,7 @@ def num(row, *names):
 
 
 def row_inputs(row):
-    """Run inputs the GUI held at this row (same rules as compare_json.derive for a data_retrieval session)."""
+    """Run inputs held by the GUI at this row (same rules as compare_json.derive)."""
     h_mode = "closed" if num(row, "device_started") else ("open" if num(row, "heater_open_loop_enabled") else "off")
     m_mode = "closed" if num(row, "dc_motor_close_loop_enabled") else ("open" if num(row, "dc_motor_open_loop_enabled") else "off")
     want = {"heater_mode": h_mode, "motor_mode": m_mode}
@@ -68,7 +64,7 @@ def row_inputs(row):
 
 
 class InputTracker:
-    """Turns the per-row inputs into changes for FrEDTwin.apply(): modes at once, numbers after debounce_s unchanged."""
+    """Per-row inputs to FrEDTwin.apply() changes: modes at once, numbers after debounce_s unchanged."""
 
     def __init__(self, debounce_s=2.0):
         self.debounce_s = debounce_s
@@ -81,7 +77,7 @@ class InputTracker:
             if self.applied.get(key) == value:
                 self.pending.pop(key, None)
                 continue
-            if key not in NUMERIC or not self.applied or self.debounce_s <= 0:   # modes, and the initial state, at once
+            if key not in NUMERIC or not self.applied or self.debounce_s <= 0:   # modes and first row: immediate
                 out[key] = value
                 continue
             seen = self.pending.get(key)
@@ -96,36 +92,51 @@ class InputTracker:
 
 
 class DiameterObserver:
-    """Pulls the spinline of a twin towards the measured diameter.
+    """Pulls a twin's spinline towards the measured diameter.
 
-    Every update with fiber on both sides (IG above min_ig, twin drawing):
+    With fiber on both sides (measured >= min_ig, twin d >= min_twin):
         e = d_measured - d_twin
-        d_twin  += dt / tau_fast * e                     fast: the twin follows the fluctuations within seconds
-        k_sync  += dt / tau_slow * k_sync * e / d_twin    slow: learns the level offset (multiplies the spinline target)
-    k_sync is kept in [k_min, k_max]. With no fiber on either side nothing is corrected (k_sync is kept for the next fiber).
+        d_twin += dt / tau_fast * e
+        k_sync += dt / tau_slow * k_sync * e / d_twin    clamped to [k_min, k_max]
+    k_sync learns only settle_s after the last input change and after fiber appears, and not while hold is set.
     """
 
-    def __init__(self, tau_fast=3.0, tau_slow=120.0, k_min=0.5, k_max=2.0, min_ig=0.1, min_twin=0.05):
+    def __init__(self, tau_fast=3.0, tau_slow=120.0, k_min=0.5, k_max=2.0, min_ig=0.1, min_twin=0.05, settle_s=120.0):
         self.tau_fast, self.tau_slow, self.k_min, self.k_max = tau_fast, tau_slow, k_min, k_max
-        self.min_ig, self.min_twin = min_ig, min_twin
+        self.min_ig, self.min_twin, self.settle_s = min_ig, min_twin, settle_s
         self.innovation = float("nan")
+        self.t_change = None        # last run-input change
+        self.t_fiber = None         # start of fiber on both sides
+        self.learning = False
+        self.hold = False           # freeze k_sync during faults
 
-    def update(self, twin, measured, dt):
+    def changed(self, t):
+        self.t_change = t
+
+    def update(self, twin, measured, dt, t=None):
         spinline = twin.blocks["spinline"]
         d = spinline.state["d"]
         self.innovation = float("nan")
+        self.learning = False
         if measured is None or measured < self.min_ig or d < self.min_twin:
+            self.t_fiber = None
             return
+        if self.t_fiber is None:
+            self.t_fiber = t
         e = measured - d
         self.innovation = e
         spinline.state["d"] = d + min(dt / self.tau_fast, 1.0) * e
-        k = spinline.params["k_sync"]
-        k += min(dt / self.tau_slow, 1.0) * k * e / max(d, self.min_twin)
-        spinline.params["k_sync"] = min(max(k, self.k_min), self.k_max)
+        settled = t is None or ((self.t_change is None or t - self.t_change >= self.settle_s)
+                                and t - self.t_fiber >= self.settle_s)
+        if settled and not self.hold:
+            self.learning = True
+            k = spinline.params["k_sync"]
+            k += min(dt / self.tau_slow, 1.0) * k * e / max(d, self.min_twin)
+            spinline.params["k_sync"] = min(max(k, self.k_min), self.k_max)
 
 
 class _Runner:
-    """One FrEDTwin advanced on demand: rows are pulled from iter_rows() until the twin reaches a given time."""
+    """FrEDTwin advanced on demand by pulling rows from iter_rows()."""
 
     def __init__(self, twin):
         self.twin = twin
@@ -141,32 +152,46 @@ class _Runner:
         return self.last
 
 
-class ShadowTwin:
-    """Free + synced twins following device rows. measured_column is the diameter the observer trusts (the IG-028)."""
+# Session CSV column "phase" (fred-device-mod/twin_control.py). Diameter is predicted and synced only in extrusion_ok.
+PHASE_OK = "extrusion_ok"
 
-    def __init__(self, machine="mit", seed=1, t_end=6 * 3600.0, debounce_s=2.0, measured_column="ig_mm_mean_window",
-                 ig_lag_s=0.0, observer=None, model=None, physics="model"):
+# Column "fault_twin" names the catalog fault to apply to both twins.
+from twin.faults.catalog import TwinFaults
+
+
+class ShadowTwin:
+    """Free and synced twins following device rows.
+
+    measured_column: diameter the observer syncs to (camera, diameter_mm). extra_column (IG-028): residual_extra_mm only.
+    """
+
+    def __init__(self, machine="mit", seed=1, t_end=6 * 3600.0, debounce_s=2.0, measured_column="diameter_mm",
+                 ig_lag_s=0.0, observer=None, model=None, physics="model", extra_column="ig_mm_mean_window"):
         self.kwargs = {"machine": machine, "seed": seed, "t_end": t_end, "fail_hold": float("inf"), "model": model,
                        "physics": physics}
         self.inputs = InputTracker(debounce_s)
         self.measured_column, self.ig_lag_s = measured_column, ig_lag_s
+        self.extra_column = extra_column if extra_column != measured_column else None
+        self.phase_prev = None
         self.observer = observer or DiameterObserver()
         self.free = self.synced = None
         self.t0 = None
         self.t_prev = None
         self.first_closed = None
-        self._lagged = []   # (t, measured) waiting ig_lag_s before reaching the observer
+        self._lagged = []   # (t, measured) delayed by ig_lag_s
 
     def _start(self, row, t):
         T0 = num(row, "temperature_filtered_C", "measured_temperature")
         T0 = T0 if T0 is not None and T0 > 5.0 else None
         self.free = _Runner(FrEDTwin(initial_temperature=T0, **self.kwargs))
         self.synced = _Runner(FrEDTwin(initial_temperature=T0, **self.kwargs))
+        self.faults = TwinFaults([self.free.twin, self.synced.twin])
         self.t0 = t
 
     def advance(self, row):
-        """Applies the row's inputs, advances both twins to the row time and corrects the synced one. Returns the
-        twin columns (suffix _twin for the free twin, _sync for the synced one) plus innovation and k_sync."""
+        """Apply row inputs, advance both twins to the row time, correct the synced one.
+
+        Returns twin columns (_twin free, _sync synced), innovation_mm and k_sync."""
         t_abs = num(row, "t_s")
         if t_abs is None:
             return {}
@@ -175,23 +200,39 @@ class ShadowTwin:
         t = t_abs - self.t0
         changes = self.inputs.changes(t, row_inputs(row))
         if changes.get("heater_mode") == "closed" and self.first_closed is None:
-            self.first_closed = t_abs   # the GUI's first PID sample spans the time since program start (windup)
+            self.first_closed = t_abs   # GUI windup: first PID sample spans the time since program start
+            first_dt = t_abs if t_abs > 0.1 else None   # avoid dt = 0 in the first derivative
             for runner in (self.free, self.synced):
-                runner.twin.temperature_loop.first_dt = t_abs
-        for runner in (self.free, self.synced):
-            if changes:
+                runner.twin.temperature_loop.first_dt = first_dt
+        if changes:
+            for runner in (self.free, self.synced):
                 runner.twin.apply(changes)
+            if any(k != "label" for k in changes):
+                self.observer.changed(t)
+        if "fault_twin" in row:
+            self.faults.set(str(row.get("fault_twin") or ""))
+        # freeze k_sync during any fault, re-settle after it ends
+        fault_now = bool(row.get("fault_twin") or row.get("fault"))
+        if self.observer.hold and not fault_now:
+            self.observer.changed(t)
+        self.observer.hold = fault_now
         free_row = self.free.advance_to(t)
         synced_row = self.synced.advance_to(t)
         dt = 0.0 if self.t_prev is None else max(t - self.t_prev, 0.0)
         self.t_prev = t
+        # no phase column: not gated
+        phase = str(row.get("phase") or "") if "phase" in row else None
+        fiber_ok = phase is None or phase == PHASE_OK
+        if phase is not None and fiber_ok and self.phase_prev != PHASE_OK:
+            self.observer.changed(t)    # re-settle from extrusion_ok
+        self.phase_prev = phase
         measured = num(row, self.measured_column)
-        if self.ig_lag_s > 0:   # the IG sees this fiber later: use the measurement that arrives ig_lag_s after
+        if self.ig_lag_s > 0:   # sensor sees this fiber ig_lag_s later
             self._lagged.append((t, measured))
             measured = None
             while self._lagged and self._lagged[0][0] <= t - self.ig_lag_s:
                 measured = self._lagged.pop(0)[1]
-        self.observer.update(self.synced.twin, measured, dt)
+        self.observer.update(self.synced.twin, measured if fiber_ok else None, dt, t)
         out = {}
         for src, name in OUT.items():
             if free_row is not None and src in free_row:
@@ -201,8 +242,16 @@ class ShadowTwin:
         out["fiber_diameter_mm_sync"] = float(self.synced.twin.blocks["spinline"].state["d"])   # after the correction
         out["k_sync"] = float(self.synced.twin.blocks["spinline"].params["k_sync"])
         out["innovation_mm"] = self.observer.innovation
+        out["k_learning"] = int(self.observer.learning)
         if measured is not None and measured >= self.observer.min_ig and "fiber_diameter_mm_twin" in out:
             out["residual_mm"] = measured - out["fiber_diameter_mm_twin"]
+        extra = num(row, self.extra_column) if self.extra_column else None
+        if extra is not None and extra >= self.observer.min_ig and "fiber_diameter_mm_twin" in out:
+            out["residual_extra_mm"] = extra - out["fiber_diameter_mm_twin"]
+        out["fiber_ok"] = int(fiber_ok)
+        if not fiber_ok:    # no fiber: nothing to predict or compare
+            for key in ("fiber_diameter_mm_twin", "fiber_diameter_mm_sync", "residual_mm", "residual_extra_mm"):
+                out[key] = None
         if changes:
             out["changes"] = changes
         return out

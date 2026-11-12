@@ -84,12 +84,12 @@ BINARY = {ast.Add: "Add", ast.Sub: "Subtract", ast.Mult: "Multiply", ast.Div: "D
 
 
 def normalize_source(source: str) -> str:
-    """Caret is power, as in MATLAB. The file stores Python **."""
+    """Replace ^ (MATLAB power) with **."""
     return source.replace("^", "**").strip()
 
 
 def from_python(source: str):
-    """Parses a restricted Python arithmetic expression into MathJSON. Only + - * / ** (or ^), calls to known functions, names and numbers."""
+    """Restricted Python arithmetic to MathJSON: + - * / ** (or ^), known functions, names, numbers."""
     source = normalize_source(source)
     try:
         tree = ast.parse(source, mode="eval")

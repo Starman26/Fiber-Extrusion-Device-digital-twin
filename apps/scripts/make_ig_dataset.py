@@ -1,19 +1,17 @@
-"""Twin-ready dataset: the session CSV of data_retrieval.py with the diameter coming from the Keyence IG-028 instead of the camera.
+"""Session CSV with diameter_mm taken from the Keyence IG-028 stream instead of the camera.
 
     python apps/scripts/make_ig_dataset.py validation/data/retrieval/session_<stamp>.csv [options]
 
-The output session_<stamp>_ig.csv has every column of the input plus:
-    diameter_mm            IG diameter [mm], mean of the 100 Hz stream over each 0.1 s row, zero-corrected (this REPLACES the
-                           camera value, so replay/compare tools that read diameter_mm use the sensor without changes)
-    diameter_camera_mm     the original camera value
-    diameter_ig_raw_mm     IG mean before the zero/gain correction
-    diameter_ig_n          IG samples inside the row (about 10 at 100 Hz; 0 = no data, diameter_mm is empty)
-    ig_fiber_present       1 when the IG sees the fiber (raw above the beam-free level + --present-mm), else 0
+Output session_<stamp>_ig.csv, input columns plus:
+    diameter_mm            IG diameter [mm], 100 Hz stream averaged per 0.1 s row, corrected (replaces camera)
+    diameter_camera_mm     original camera value
+    diameter_ig_raw_mm     IG mean before correction
+    diameter_ig_n          IG samples in the row (~10; 0 = no data)
+    ig_fiber_present       1 if raw > zero + --present-mm
 
-Correction: diameter = (raw - zero) * gain.
-  zero  the beam-free reading. 'auto' takes the median of the IG samples below --free-below-mm (the run's no-fiber stretches),
-        'none' disables it, or give a number. With no object the sensor should read 0; the chain adds an offset (~0.04 mm).
-  gain  1.0 until the sensor is calibrated against a thin gauge near the fiber diameter (calibration.json was made at 4-7 mm).
+diameter = (raw - zero) * gain
+  zero  beam-free reading, ~0.04 mm offset. auto = median of samples below --free-below-mm.
+  gain  1.0 until calibrated with a thin gauge (calibration.json covers 4-7 mm).
 """
 import argparse
 import json
@@ -69,7 +67,7 @@ def main():
 
     if args.zero == "auto":
         free = mm_ig[mm_ig < args.free_below_mm]
-        if len(free) >= 500:   # at least ~5 s of beam-free data
+        if len(free) >= 500:   # ~5 s at 100 Hz
             zero = float(np.median(free))
             print("zero (beam free): %.4f mm from %d samples (%.0f s)" % (zero, len(free), len(free) / 100.0))
         else:

@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
 
   if (!app.isPackaged) {
-    createWindow('http://127.0.0.1:5173')
+    createWindow('http://127.0.0.1:5199')
     return
   }
 

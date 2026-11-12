@@ -6,12 +6,14 @@ from twin.expressions import from_python, normalize_source, to_python
 
 DEFINITION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model_definition.py")
 
-HEADER = '''"""Editable physics of the FrED digital twin. This file is the source of truth.
+HEADER = '''"""Editable physics of the FrED digital twin (source of truth).
 
-Edit it here. The app only displays it (Equations view); it never writes this file.
-Equations are Python expressions over the block symbols; "rate" equations are integrated (target += expr * dt);
-"delay" equations hold the value of expr from `delay` seconds ago (target is a state that gives the initial value).
-Symbols map Python names to the LaTeX shown in the app and copied for the paper.
+Equations are Python expressions over block symbols. rate: target += expr * dt. delay: expr from `delay` s ago.
+symbols maps Python names to LaTeX.
+
+Heater and DC motor: level 1, Work Station 8 MIT FrED (2026-10-05, validation/data/exp1_thermal_fit.json,
+exp2b_motor_fit.json). Spinline: level 1, IG-028 run 2026-10-22. Rest: level 0.
+Sources: "identified <exp>", "firmware", "measured" (by hand), "estimated" (from firmware constants), "assumed".
 """
 
 
@@ -69,7 +71,7 @@ def _state(state: dict) -> str:
 
 
 def bind_sources(model: dict) -> dict:
-    """The typed source string is what gets written. MathJSON is parsed from it."""
+    """Normalize each typed source and reparse its MathJSON."""
     for block in model["blocks"]:
         for equation in block.get("equations", []):
             source = equation.get("source")

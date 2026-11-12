@@ -1,6 +1,5 @@
-"""Command-line simulator: live signals in the terminal and quality metrics at the end.
+"""Runs the twin in the terminal and prints quality metrics at the end.
 
-Examples
     python apps/scripts/simulate.py
     python apps/scripts/simulate.py --t-end 600 --every 30
     python apps/scripts/simulate.py --set spool.width=80 --set heater.K=16

@@ -5,6 +5,10 @@ import RangeCutter from './RangeCutter.jsx'
 import Experiments, { ExperimentLibrary } from './Experiments.jsx'
 import CorrelationAnalysis, { hasCorrelation } from './CorrelationAnalysis.jsx'
 import PlaybackTwin from './PlaybackTwin.jsx'
+import { CHART_VIEWS, ViewSwitch } from './TwinCharts.jsx'
+import FailureReaction, { REACTION_VIEW } from './FailureReaction.jsx'
+
+const APP_VIEWS = CHART_VIEWS.filter((item) => item.id !== 'failure')
 import DiameterGauge, { hasDiameter } from './DiameterGauge.jsx'
 import { classifyDiameter, dimIntervals } from '../diameterFilters.js'
 import { parseSessionCsv } from '../sessionCsv.js'
@@ -48,6 +52,16 @@ function playRate(span) {
 
 function finiteSeries(items) {
   return items.filter((item) => item.values?.some(Number.isFinite))
+}
+
+const INK = '#1a1a1a'
+const TWIN_COLOR = '#7b3fa0'
+const TWIN_FREE = '#d08a00'
+
+function viewSeries(view, real, twin) {
+  if (view === 'twin') return twin
+  if (view === 'compare') return [...real, ...twin]
+  return real
 }
 
 function pairSeries(measured, command, name) {
@@ -239,29 +253,55 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
   const [follow, setFollow] = useState(false)
   const [gaugeSource, setGaugeSource] = useState(() => (session.diameter?.some(Number.isFinite) ? 'camera' : 'sensor'))
   const [diameterFilter, setDiameterFilter] = useState(null)
+  const [view, setView] = useState('real')
+  const tw = session.twin
+  const views = useMemo(() => [
+    ...(tw ? APP_VIEWS : APP_VIEWS.filter((item) => item.id === 'real')),
+    ...(session.faults ? [REACTION_VIEW] : []),
+  ], [tw, session.faults])
+  const v = views.some((item) => item.id === view) ? view : 'real'
+  const switcher = views.length > 1 ? <ViewSwitch view={v} onChange={setView} views={views} /> : null
   const headRef = useRef(head)
   const endRef = useRef(cut.t1)
   const rateRef = useRef(1)
   const playingRef = useRef(false)
-  const series = useMemo(() => [
-    { name: 'raw', values: session.raw, color: '#c9c9cf' },
-    { name: 'filtered', values: session.filtered, color: '#1a1a1a' },
-    { name: 'setpoint', values: session.setpoint, color: '#c8322b', dashed: true },
-    { name: 'heater duty', values: session.duty, color: '#0f6e56', axis: 'right' },
-  ].filter((item) => item.values.some(Number.isFinite)), [session])
+  const series = useMemo(() => {
+    const setpoint = { name: 'setpoint', values: session.setpoint, color: '#c8322b', dashed: true }
+    const real = [
+      ...(v === 'compare' ? [] : [{ name: 'raw', values: session.raw, color: '#c9c9cf' }]),
+      { name: v === 'compare' ? 'filtered (device)' : 'filtered', values: session.filtered, color: INK },
+    ]
+    const twin = [{ name: 'twin', values: tw?.temperature, color: TWIN_COLOR }]
+    const duty = v === 'twin'
+      ? [{ name: 'heater duty (twin)', values: tw?.heaterDuty, color: '#0f6e56', axis: 'right' }]
+      : [{ name: 'heater duty', values: session.duty, color: '#0f6e56', axis: 'right' }]
+    return finiteSeries([...viewSeries(v, real, twin), setpoint, ...duty])
+  }, [session, v, tw])
+  const heatSession = useMemo(() => (
+    v === 'twin' && tw?.temperature
+      ? { ...session, filtered: tw.temperature, raw: tw.temperature, duty: tw.heaterDuty || session.duty }
+      : session
+  ), [session, v, tw])
   const diameterSeries = useMemo(() => {
     const hasCalibrator = session.diameterIg?.some(Number.isFinite)
-    return finiteSeries([
-      { name: hasCalibrator ? 'camera' : 'diameter', values: session.diameter, color: '#1a1a1a' },
-      ...(hasCalibrator ? [{ name: 'calibrator', values: session.diameterIg, color: '#3c3489' }] : []),
-      { name: 'setpoint', values: session.diameterSet, color: '#c8322b', dashed: true },
-    ])
-  }, [session])
-  const actuatorSeries = useMemo(() => finiteSeries([
-    { name: 'rpm', values: session.spooler, color: '#1a1a1a' },
-    { name: 'setpoint', values: session.spoolerSet, color: '#c8322b', dashed: true },
-    { name: 'spooler duty', values: session.spoolerDuty, color: '#0f6e56', axis: 'right' },
-  ]), [session])
+    const real = [
+      { name: hasCalibrator ? 'camera' : 'diameter', values: session.diameter, color: INK },
+      ...(hasCalibrator ? [{ name: 'calibrator', values: session.diameterIg, color: '#3c3489', dashed: Boolean(tw) }] : []),
+    ]
+    const twin = [
+      ...(v === 'twin' || !tw?.diameterSync ? [{ name: 'twin (inputs only)', values: tw?.diameter, color: TWIN_FREE }] : []),
+      { name: 'twin (synced)', values: tw?.diameterSync, color: TWIN_COLOR },
+    ]
+    return finiteSeries([...viewSeries(v, real, twin), { name: 'setpoint', values: session.diameterSet, color: '#c8322b', dashed: true }])
+  }, [session, v, tw])
+  const actuatorSeries = useMemo(() => {
+    const real = [{ name: v === 'compare' ? 'rpm (device)' : 'rpm', values: session.spooler, color: INK }]
+    const twin = [{ name: v === 'compare' ? 'rpm (twin)' : 'rpm (twin)', values: tw?.spooler, color: TWIN_COLOR }]
+    const duty = v === 'twin'
+      ? [{ name: 'spooler duty (twin)', values: tw?.spoolerDuty, color: '#0f6e56', axis: 'right' }]
+      : [{ name: 'spooler duty', values: session.spoolerDuty, color: '#0f6e56', axis: 'right' }]
+    return finiteSeries([...viewSeries(v, real, twin), { name: 'setpoint', values: session.spoolerSet, color: '#c8322b', dashed: true }, ...duty])
+  }, [session, v, tw])
   const extruderSeries = useMemo(() => pairSeries(session.extruder, session.extrusion, 'rpm'), [session])
   const fanSeries = useMemo(() => pairSeries(session.fan, session.fanCmd, 'duty'), [session])
   const drawing = diameterSeries.length > 0 || actuatorSeries.length > 0
@@ -392,8 +432,30 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
         <div className="playback-main">
         <SessionTitle value={title} onRename={onRename} stored={stored} saving={saving} onSave={onSave} />
         <div className="playback-scroll">
+        {v === 'reaction' ? (
+          <FailureReaction
+            session={session}
+            cut={cut}
+            trimmed={trimmed}
+            cursor={cursor}
+            follow={follow}
+            onSeek={seek}
+            onRangeChange={zoomRange}
+            onZoom={(t0, t1) => onCut({ start: t0, end: t1, head: Math.min(Math.max(head, t0), t1) })}
+            header={(
+              <div className="playback-analysis-row">
+                <span className="playback-analysis reaction-title">Failure Reaction</span>
+                {switcher}
+              </div>
+            )}
+          />
+        ) : (
+        <>
         <section className={`playback-section ${tempOpen ? '' : 'collapsed'}`}>
-          <SectionTitle open={tempOpen} onToggle={() => setTempOpen((value) => !value)}>Temperature Analysis</SectionTitle>
+          <div className="playback-analysis-row">
+            <SectionTitle open={tempOpen} onToggle={() => setTempOpen((value) => !value)}>Temperature Analysis</SectionTitle>
+            {switcher}
+          </div>
           {tempOpen && (
             <>
           <div className="playback-meta">
@@ -402,7 +464,7 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
           </div>
           <div className="playback-row">
             <TemperatureHeatmap
-            session={session}
+            session={heatSession}
             range={cut}
             mark={head}
             reveal={follow}
@@ -472,6 +534,8 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
               <CorrelationAnalysis session={session} i0={Math.min(corr0, corr1)} i1={Math.max(corr0, corr1)} trimmed={trimmed} />
             )}
           </section>
+        )}
+        </>
         )}
         </div>
         </div>

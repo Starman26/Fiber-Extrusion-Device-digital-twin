@@ -1,4 +1,4 @@
-"""Nominal run: no faults, MIT FrED profile (93 degC, 30 rpm, 0.2 rpm feed). Prints quality and saves the log to outputs/nominal.csv."""
+"""Nominal MIT run (93 C, 30 rpm, 0.2 rpm feed), no faults. Saves outputs/nominal.csv."""
 import os
 import sys
 

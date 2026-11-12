@@ -5,9 +5,9 @@ from twin.physics import thermal
 
 
 class Heater(Block):
-    """Hot-end thermal mass, level 1 (FrED_modeling.pdf eq. 70): heater input, convective and radiative losses
-    evaluated on the temperature tau seconds ago, optional feed cooling. heater_pwm is a duty in % of u_max.
-    K2, K_conv, K1 and tau identified on the MIT FrED (exp1, 2026-10-05); K_feed not identifiable yet (0)."""
+    """Hot-end thermal mass, level 1 (FrED_modeling.pdf eq. 70), losses on T(t - tau). heater_pwm in % of u_max.
+
+    K2, K_conv, K1, tau identified on the MIT FrED (exp1, 2026-10-05). K_feed not identified (0)."""
     INPUTS = ("heater_pwm", "feed_speed")
     OUTPUTS = ("hot_end_temperature",)
     HEALTH_RANGE = {"efficiency": (0.0, 1.0)}

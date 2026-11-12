@@ -1,19 +1,13 @@
-"""Camera vs Keyence IG-028 diameter, aligned in time, and the camera coefficient that would make them agree.
+"""Camera vs Keyence IG-028 diameter, time-aligned, with a fitted camera coefficient (mm/px).
 
     python apps/scripts/compare_camera_ig.py apps/device/retrieval/session_<stamp>.csv [options]
 
-Inputs: the wide CSV of data_retrieval.py (camera samples: diameter_mm, diameter_px, n_diameter, spooler_rpm) and the
-100 Hz stream ig_stream_<stamp>.csv written next to it by ig_sensor.py (same Pi clock). Both are found automatically through
-session_<stamp>.meta.json unless --stream is given.
-
-Time alignment: the camera and the IG see the same piece of fiber at different moments. With the sensors DISTANCE_MM apart
-and the fiber moving at v, the delay is DISTANCE_MM / v, with v estimated as the take-up speed 2*pi*r*rpm/60 (spool radius
-r, growing as fiber is wound: pass the current one). Which instrument sees the fiber first is --order:
-    ig_first      IG upstream of the camera: camera(t) ~ IG(t - delay)
-    camera_first  camera upstream of the IG: camera(t) ~ IG(t + delay)
-    auto          try both and keep the one that correlates better (needs the diameter to vary during the run)
-
-Output: a paired CSV (one row per camera sample) and a summary with the camera coefficient fit against the IG.
+Inputs: session_<stamp>.csv (data_retrieval.py) and ig_stream_<stamp>.csv (ig_sensor.py, 100 Hz), found via .meta.json.
+Delay = distance_mm / take-up speed, take-up speed = 2*pi*r*rpm/60.
+    ig_first      camera(t) ~ IG(t - delay)
+    camera_first  camera(t) ~ IG(t + delay)
+    auto          best correlation of the two
+Output: paired CSV (one row per camera sample) and a summary.
 """
 import argparse
 import json
@@ -47,7 +41,7 @@ def find_stream(session_path, given):
 
 
 def camera_samples(df):
-    """One row per NEW camera measurement (n_diameter grew), valid values only."""
+    """Rows where n_diameter increased, with a valid diameter."""
     n = pd.to_numeric(df["n_diameter"], errors="coerce")
     new = n.diff().fillna(0) > 0
     out = df[new].copy()
@@ -60,7 +54,7 @@ def camera_samples(df):
 
 
 def take_up_speed_mm_s(df, radius_mm):
-    """Spool surface speed per row from the closed-loop rpm (open-loop rpm if that is empty), median over ~5 s."""
+    """Take-up speed [mm/s] per row, rolling median over ~5 s."""
     nan = pd.Series(np.nan, index=df.index)
     rpm = pd.to_numeric(df["spooler_rpm"], errors="coerce") if "spooler_rpm" in df.columns else nan
     if rpm.isna().all() and "spooler_rpm_open_loop" in df.columns:
@@ -72,7 +66,7 @@ def take_up_speed_mm_s(df, radius_mm):
 
 
 def window_means(t_ig, mm_ig, centers, half_width):
-    """Mean of mm_ig in [c - hw, c + hw] for each center, and the sample count (needs t_ig sorted)."""
+    """Mean and count of mm_ig in [c - hw, c + hw]. t_ig must be sorted."""
     csum = np.concatenate([[0.0], np.cumsum(mm_ig)])
     lo = np.searchsorted(t_ig, centers - half_width, side="left")
     hi = np.searchsorted(t_ig, centers + half_width, side="right")

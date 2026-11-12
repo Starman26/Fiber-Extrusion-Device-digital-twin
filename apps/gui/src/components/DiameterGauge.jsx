@@ -39,7 +39,25 @@ function filterDetail(id, marks) {
   return n === 1 ? '1 drop from above 0.1 mm to 0' : `${n} drops from above 0.1 mm to 0`
 }
 
-export default function DiameterGauge({ session, cursor, onSeek, heat = null, source: sourceProp = null, onSource = null, filter = null, onFilter = null, marks = null }) {
+function liveLayers(traces) {
+  return (traces || []).filter((trace) => trace.values?.some((v) => Number.isFinite(v) && v > (trace.min ?? 0)))
+}
+
+function sampleLength(sample, min = 0) {
+  const knownSample = Number.isFinite(sample) && sample > min
+  const u = knownSample ? Math.min(1, sample / DIAMETER_FULL_MM) : 0
+  return { knownSample, length: knownSample ? Math.round(8 + u * 80) : 0 }
+}
+
+function preferredValue(layers, index) {
+  for (const trace of layers) {
+    const sample = trace.values?.[index]
+    if (Number.isFinite(sample) && sample > (trace.min ?? 0)) return sample
+  }
+  return NaN
+}
+
+export default function DiameterGauge({ session, cursor, onSeek, source: sourceProp = null, onSource = null, filter = null, onFilter = null, marks = null, traces = null }) {
   const gaugeRef = useRef(null)
   const boxRef = useRef(null)
   const [count, setCount] = useState(24)
@@ -218,8 +236,11 @@ export default function DiameterGauge({ session, cursor, onSeek, heat = null, so
   const hasCamera = session.diameter?.some(Number.isFinite)
   const hasSensor = session.diameterIg?.some(Number.isFinite)
   const showingSensor = source === 'sensor' && hasSensor
+  const layers = liveLayers(traces)
+  const overlaying = traces != null
+  const mixing = layers.length > 1
   const trace = showingSensor ? session.diameterIg : session.diameter
-  const value = trace?.[cursor]
+  const value = overlaying ? preferredValue(layers, cursor) : trace?.[cursor]
   const known = Number.isFinite(value)
   const shown = session.t[cursor] ?? session.t[0]
   const total = count + 13
@@ -230,6 +251,14 @@ export default function DiameterGauge({ session, cursor, onSeek, heat = null, so
   for (let i = 0; i < total; i++) {
     const time = shown + (i - mid) * DIAMETER_STEP_S
     const index = nearestIndex(session.t, time)
+    if (overlaying) {
+      const row = layers.map((item) => {
+        const { knownSample, length } = sampleLength(item.values?.[index], item.min ?? 0)
+        return { name: item.name, color: item.color, length, knownSample }
+      }).filter((item) => item.knownSample).sort((a, b) => b.length - a.length)
+      bars.push({ time, layers: row, zero: row.length === 0 })
+      continue
+    }
     const sample = trace?.[index]
     const knownSample = Number.isFinite(sample) && sample > 0
     const u = knownSample ? Math.min(1, sample / DIAMETER_FULL_MM) : 0
@@ -241,19 +270,16 @@ export default function DiameterGauge({ session, cursor, onSeek, heat = null, so
   return (
     <aside
       ref={gaugeRef}
-      className={`diameter-gauge${onFilter ? ' filterable' : ''}${showingSensor ? ' sensor' : ''}${filterOpen ? ' menu-open' : ''}`}
+      className={`diameter-gauge${onFilter ? ' filterable' : ''}${showingSensor ? ' sensor' : ''}${overlaying ? ' layered' : ''}${filterOpen ? ' menu-open' : ''}`}
       role="slider"
       tabIndex={0}
       aria-label="Session time"
       aria-valuemin={session.t[0]}
       aria-valuemax={session.t[session.t.length - 1]}
       aria-valuenow={Number(shown.toFixed(1))}
-      aria-valuetext={known ? `${value.toFixed(2)} mm ${showingSensor ? 'sensor' : 'camera'}` : 'no diameter'}
+      aria-valuetext={known ? `${value.toFixed(2)} mm${overlaying ? '' : (showingSensor ? ' sensor' : ' camera')}` : 'no diameter'}
       onKeyDown={onKeyDown}
     >
-      {heat != null && (
-        <span className={`temp-halo${heat > 0 ? ' on' : ''}`} style={{ '--heat': heat }} aria-hidden="true" />
-      )}
       {onFilter && (
         <span
           className="diameter-filter"
@@ -307,8 +333,15 @@ export default function DiameterGauge({ session, cursor, onSeek, heat = null, so
         </span>
       )}
       <span className="diameter-gauge-head">
-        <span className="diameter-gauge-label">{hasCamera && hasSensor ? (showingSensor ? 'Sensor' : 'Camera') : 'Diameter'}</span>
-        {hasCamera && hasSensor && (
+        <span className="diameter-gauge-label">{overlaying ? 'Diameter' : hasCamera && hasSensor ? (showingSensor ? 'Sensor' : 'Camera') : 'Diameter'}</span>
+        {overlaying && layers.length > 0 && (
+          <span className="diameter-gauge-key">
+            {layers.map((item) => (
+              <span key={item.name} className="diameter-gauge-swatch" style={{ background: item.color }} title={item.name} />
+            ))}
+          </span>
+        )}
+        {!overlaying && hasCamera && hasSensor && (
           <button
             type="button"
             className="diameter-gauge-switch"
@@ -342,7 +375,16 @@ export default function DiameterGauge({ session, cursor, onSeek, heat = null, so
               tabIndex={-1}
               data-time={bar.time}
             >
-              <span className={['diameter-gauge-bar', bar.kind, i === focus ? 'now' : '', bar.zero && !bar.kind ? 'zero' : ''].filter(Boolean).join(' ')} style={{ width: bar.length }} />
+              {bar.layers ? (
+                <span className={`diameter-gauge-stack${mixing ? ' mix' : ''}`}>
+                  {bar.layers.map((layer) => (
+                    <span key={layer.name} className={['diameter-gauge-bar', 'layer', i === focus ? 'now' : ''].filter(Boolean).join(' ')} style={{ width: layer.length, background: layer.color }} />
+                  ))}
+                  {bar.zero && <span className="diameter-gauge-bar zero" style={{ width: 8 }} />}
+                </span>
+              ) : (
+                <span className={['diameter-gauge-bar', bar.kind, i === focus ? 'now' : '', bar.zero && !bar.kind ? 'zero' : ''].filter(Boolean).join(' ')} style={{ width: bar.length }} />
+              )}
             </button>
           ))}
         </span>

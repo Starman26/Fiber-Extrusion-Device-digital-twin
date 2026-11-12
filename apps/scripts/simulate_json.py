@@ -1,4 +1,4 @@
-"""Runs the twin from a JSON request on stdin and prints the time series as JSON (used by live_twin.py).
+"""Runs the twin (or the reference model) from a JSON request on stdin and prints the time series as JSON.
 
     {"model": "twin", "machine": "mit", "t_end": 600, "seed": 1, "first_dt": 0,
      "schedule": [{"t": 0, "set": {"temperature_setpoint": 93, "temperature_kp": 1.5, "temperature_ki": 0.01, "temperature_kd": 0.05,
@@ -7,8 +7,8 @@
                   {"t": 300, "set": {"rpm_setpoint": 40, "label": "spooler 40 rpm"}}]}
     {"model": "reference", "t_end": 300, "u_m": null, "u_h": 1.0, "u_f": 0.3, "u_a": 0.3}
 
-Flat keys (temperature_setpoint, rpm_setpoint, ...) become the t = 0 entry of the schedule. The output uses the
-column names of data_retrieval.py: t, series, labels, groups, rows, duration, format "twin" | "reference".
+Flat keys (temperature_setpoint, rpm_setpoint, ...) form the t = 0 schedule entry.
+Output keys: t, series, labels, groups, rows, duration, format ("twin" | "reference"). Columns match data_retrieval.py.
 """
 import json
 import math
@@ -24,7 +24,7 @@ from twin.pipeline.twin import SETTABLE
 from twin.physics import fred_model
 from apps.scripts.replay_json import GROUPS
 
-# twin log column -> replay column (names of data_retrieval.py where the quantity exists on the device)
+# twin log column -> data_retrieval.py column
 TWIN_COLUMNS = {
     "measured_temperature": "temperature_filtered_C", "hot_end_temperature": "hot_end_temperature_C",
     "temperature_setpoint": "target_temperature_C", "heater_pwm": "heater_duty_pct",
@@ -46,7 +46,7 @@ def _num(value):
 
 
 def initial_set(req):
-    """Flat request keys -> t = 0 schedule entry."""
+    """Flat request keys as the t = 0 schedule entry."""
     out = {}
     for key in SETTABLE:
         if key in req and req[key] not in (None, ""):
@@ -132,7 +132,7 @@ def main():
     t0 = time.time()
     try:
         result = run_twin(req) if model == "twin" else run_reference(req)
-    except Exception as exc:  # the app shows the message
+    except Exception as exc:
         json.dump({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, sys.stdout)
         return
     result["elapsed"] = round(time.time() - t0, 2)

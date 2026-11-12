@@ -1,14 +1,10 @@
-"""Keyence IG-028 diameter reference read through the Teensy 4.1 (USB serial), for data_retrieval.py.
+"""Keyence IG-028 reader over the Teensy 4.1 USB serial, timestamped with the Pi clock.
 
-The Teensy (IG028_test/teensy_ig028_reader) prints "t_ms,mv,raw" at 100 Hz. This module reads that stream in a background
-thread on the Raspberry Pi, converts mV to mm with ig_calibration.json (written by IG028_test/ig028_logger.py calibrate) and
-stamps every sample with the Pi clock, the same clock data_retrieval.py and the camera use, so both can be compared directly.
+Teensy (IG028_test/teensy_ig028_reader) prints "t_ms,mv,raw" at 100 Hz.
+mV -> mm with ig_calibration.json (IG028_test/ig028_logger.py calibrate).
+Samples go to retrieval/ig_stream_<stamp>.csv (t_epoch, t_ms, mv, raw, mm).
 
-  - A ring buffer keeps the last HISTORY_S seconds for window means (mean_between).
-  - Every sample is also appended to retrieval/ig_stream_<stamp>.csv (t_epoch, t_ms, mv, raw, mm) for offline alignment.
-  - Nothing here raises into the application: a missing port, pyserial or calibration only disables the sensor columns.
-
-Usage:  ig = IGSensor(stamp="20261019_101500"); ig.start(); ig.latest(); ig.mean_between(t0, t1); ig.stop()
+    ig = IGSensor(stamp="20261019_101500"); ig.start(); ig.latest(); ig.mean_between(t0, t1); ig.stop()
 """
 import csv
 import json
@@ -27,7 +23,7 @@ TEENSY_VID = 0x16C0  # PJRC
 
 
 def find_port():
-    """Port named in IG_PORT, else the first Teensy (USB vendor 0x16C0 or 'Teensy' in the description), else /dev/ttyACM0."""
+    """IG_PORT, else the first Teensy found, else /dev/ttyACM0."""
     forced = os.environ.get("IG_PORT")
     if forced:
         return forced
@@ -55,7 +51,7 @@ class IGSensor:
         self.connected = False
         self.samples = 0
         self.last_error = ""
-        self._offset = None   # t_epoch - t_ms/1000, tracked as a slow minimum to remove USB/serial buffering jitter
+        self._offset = None   # t_epoch - t_ms/1000, min tracked to remove USB jitter
         self._last_t_ms = None
         self._thread = None
 
@@ -73,9 +69,8 @@ class IGSensor:
             return float("nan")
         return self.calib[0] * mv + self.calib[1]
 
-    # ---- time stamping -------------------------------------------------------------------------------------------
     def _stamp(self, t_arrival, t_ms):
-        """Teensy millis() + a tracked offset to the Pi clock. The offset follows the minimum (earliest-looking arrival)."""
+        """Teensy millis() mapped to the Pi clock."""
         if self._last_t_ms is not None and t_ms < self._last_t_ms:   # Teensy rebooted
             self._offset = None
         self._last_t_ms = t_ms
@@ -83,10 +78,9 @@ class IGSensor:
         if self._offset is None or candidate < self._offset:
             self._offset = candidate
         else:
-            self._offset += 0.0005 * (candidate - self._offset)       # slow drift between the two clocks
+            self._offset += 0.0005 * (candidate - self._offset)       # clock drift
         return t_ms / 1000.0 + self._offset
 
-    # ---- reader thread -------------------------------------------------------------------------------------------
     def _open(self):
         import serial
         ser = serial.serial_for_url(self.port, self.baud, timeout=1)
@@ -128,7 +122,7 @@ class IGSensor:
                 t_ms, mv, raw = int(parts[0]), float(parts[1]), int(parts[2])
             except ValueError:
                 continue
-            except Exception as exc:   # port unplugged: reconnect
+            except Exception as exc:   # unplugged, reconnect
                 self.connected = False
                 self.last_error = str(exc)
                 try:
@@ -176,13 +170,12 @@ class IGSensor:
         if self._thread:
             self._thread.join(timeout=2.0)
 
-    # ---- queries -------------------------------------------------------------------------------------------------
     def latest(self):
         with self.lock:
             return self.buf[-1] if self.buf else None
 
     def mean_between(self, t0, t1):
-        """(mean mm, number of samples) of the samples with t0 <= t <= t1; (nan, 0) when there are none."""
+        """(mean mm, n) for t0 <= t <= t1, (nan, 0) if empty."""
         with self.lock:
             vals = [mm for t, mm, _ in self.buf if t0 <= t <= t1 and not math.isnan(mm)]
         if not vals:

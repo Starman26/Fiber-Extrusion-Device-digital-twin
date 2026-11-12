@@ -1,14 +1,15 @@
-"""Backend of the Digital Twin tab: runs the twin at wall-clock pace and applies operator changes live.
+"""Digital Twin tab backend: runs the twin at wall-clock pace and applies live setpoint changes.
 
-Protocol, one JSON object per line.
-  stdin  (first line) {"cmd": "start", ...request of simulate_json.run_twin..., "speed": 1}
-         then         {"cmd": "set", "set": {"temperature_setpoint": 99, ...}}   -> FrEDTwin.apply(), takes effect at the next row
-                      {"cmd": "pause"} / {"cmd": "resume"} / {"cmd": "stop"}
-  stdout {"ok": true, "t_end": ..., "groups": {...}}                               once, after start
-         {"t": 12.3, "row": {replay column: value, ...}, "label": "..."}          one per logged row (every 0.1 s of twin time)
-         {"end": true, "fail_t": null, "rows": 1234, "setpoints": {...}, "schedule": [...]}
+JSON lines protocol:
+  stdin   {"cmd": "start", <simulate_json request>, "speed": 1}   first line
+          {"cmd": "set", "set": {"temperature_setpoint": 99, ...}}
+          {"cmd": "pause"} | {"cmd": "resume"} | {"cmd": "stop"}
+  stdout  {"ok": true, "t_end": ..., "speed": ..., "groups": {...}, "machine": ...}
+          {"t": 12.3, "row": {column: value, ...}, "label": "..."}   every 0.1 s twin time
+          {"applied": {...}, "t": ...} | {"warning": "..."}
+          {"end": true, "fail_t": ..., "rows": n, "setpoints": {...}, "schedule": [...], "stopped": ...}
 
-Row columns match data_retrieval.py. speed > 1 runs faster than real time.
+Row columns match data_retrieval.py.
 """
 import json
 import math
@@ -41,7 +42,7 @@ def reader(commands):
             commands.put(json.loads(line))
         except ValueError:
             emit({"warning": "bad command line: %s" % line[:80]})
-    commands.put({"cmd": "stop"})   # stdin closed: the app is gone
+    commands.put({"cmd": "stop"})   # stdin closed
 
 
 def num(v):
@@ -94,13 +95,12 @@ def main():
     commands = queue.Queue()
     threading.Thread(target=reader, args=(commands,), daemon=True).start()
 
-    period = twin.dt * twin.log_every / speed       # wall seconds per logged row
+    period = twin.dt * twin.log_every / speed       # wall s per row
     paused, stopped = False, False
     n_rows, n_diameter, last_measured = 0, 0, None
     rows = twin.iter_rows()
     next_tick = time.monotonic()
     while not stopped:
-        # operator commands, applied between rows like a schedule entry
         while True:
             try:
                 cmd = commands.get_nowait()
@@ -142,7 +142,7 @@ def main():
         delay = next_tick - time.monotonic()
         if delay > 0:
             time.sleep(delay)
-        elif delay < -2.0:          # far behind (slow machine): drop the backlog instead of racing
+        elif delay < -2.0:          # too far behind, drop the backlog
             next_tick = time.monotonic()
     emit({"end": True, "fail_t": getattr(twin, "fail_t", None), "rows": n_rows, "setpoints": dict(twin.setpoints), "schedule": twin.schedule,
           "stopped": stopped})

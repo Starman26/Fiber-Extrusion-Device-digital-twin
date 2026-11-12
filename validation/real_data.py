@@ -1,9 +1,7 @@
-"""Reader for the CSV exported by the MIT FrED GUI ("Download CSV File", database.py).
+"""Reader for the MIT FrED GUI CSV export ("Download CSV File", database.py).
 
-The file holds five tables separated by blank lines, each with its own timestamps and sampling:
-TEMPERATURE DATA, EXTRUDER MOTOR DATA, COOLING DATA, DIAMETER DATA, SPOOLER DATA.
-load() returns one DataFrame per table with the twin's signal names; merge() puts them on a common time grid.
-Commands are duty cycles in percent (heater, spooler motor, fans); the feed rpm is the GUI setpoint, not a measurement.
+Five blank-line-separated tables: TEMPERATURE, EXTRUDER MOTOR, COOLING, DIAMETER, SPOOLER DATA.
+Commands are duty cycles [%]; feed rpm is the GUI setpoint, not a measurement.
 """
 import io
 
@@ -56,11 +54,7 @@ def load(path: str) -> dict:
 
 
 def merge(tables: dict, dt: float = 0.1, start: float = None, end: float = None) -> pd.DataFrame:
-    """One frame on a uniform grid. Commands and setpoints are held (zero-order), measurements are interpolated.
-
-    The grid spans the temperature table by default, which is where the heater command lives.
-    Tables with no rows contribute nothing.
-    """
+    """Uniform time grid (temperature table span by default). Commands held, measurements interpolated."""
     ref = tables["temperature"] if len(tables["temperature"]) else next(df for df in tables.values() if len(df))
     t0 = ref["t"].iloc[0] if start is None else start
     t1 = ref["t"].iloc[-1] if end is None else end

@@ -14,17 +14,15 @@ from twin.control import SETPOINTS_MIT, TemperaturePID, SpoolerPID
 from twin.health import HealthIndex
 
 MACHINES = {
-    # The MIT FrED of Work Station 8 (fred-device GUI on the Raspberry Pi): commands are duty cycles in %,
-    # temperature and spooler PIDs with run-input gains, no diameter loop. Physics identified on this machine.
+    # MIT FrED, Work Station 8 (fred-device GUI): duty %, temperature and spooler PIDs, no diameter loop.
     "mit": {"setpoints": SETPOINTS_MIT, "sensors": {"thermistor": {"Ts": 0.1, "alpha": 0.1667}, "encoder": {"Ts": 0.1}},
             "health": {"heater_pwm_nom": 12.0, "heater_pwm_max": 100.0, "motor_pwm_nom": 35.0, "motor_pwm_max": 100.0}},
-    # The Edu FrED V3.0 ESP32 firmware: PWM counts, cascade diameter -> rpm loop. Kept for comparison; its heater PWM
-    # range (2-15 of 255) cannot drive the identified heater, so expect a cold hot-end with this profile.
+    # Edu FrED V3.0 ESP32 firmware: PWM counts, diameter/rpm cascade. Heater range 2-15/255 is too low for the identified heater.
     "v3": {"setpoints": {**SETPOINTS, "rpm": 30.0}, "sensors": {"thermistor": {"Ts": 0.2, "alpha": 0.3}, "encoder": {"Ts": 0.01}},
            "health": {"heater_pwm_nom": 8.0, "heater_pwm_max": 15.0, "motor_pwm_nom": 120.0, "motor_pwm_max": 255.0}},
 }
 
-# Run inputs that a schedule entry may set at a given time; the same knobs the MIT GUI exposes.
+# Run inputs settable by a schedule entry (the MIT GUI knobs).
 SETTABLE = ("temperature_setpoint", "temperature_kp", "temperature_ki", "temperature_kd", "heater_mode", "heater_pwm",
             "rpm_setpoint", "motor_kp", "motor_ki", "motor_kd", "motor_mode", "motor_pwm",
             "feed_rpm", "fan_pwm", "diameter_setpoint", "label")
@@ -32,20 +30,14 @@ MODES = ("closed", "open", "off")
 
 
 class FrEDTwin:
-    """machine: "mit" (default) or "v3" selects the control loops, sensor timing and health limits.
+    """FrED digital twin.
 
-    physics: "model" (default) runs the equations of twin/model_definition.py as ExpressionBlocks;
-    "handcoded" runs the reference implementation in twin/components. model: optional dict or JSON path
-    overriding the definition file.
-
-    Run inputs (constants): temperature_setpoint, diameter_setpoint, rpm_setpoint, feed_rpm, fan_pwm,
-    temperature_gains, motor_gains, first_dt (MIT windup replica, seconds), heater_mode / heater_pwm and
-    motor_mode / motor_pwm ("closed" PID, "open" fixed duty %, "off"). schedule: list of {"t": s, "set": {...}}
-    applying any of SETTABLE at time t, like changing the GUI during a run; "label" names the step for the log.
-    drive: {"t": [...], "heater_pwm": [...], "motor_pwm": [...]} recorded commands (duty %) replayed into the plant
-    with zero-order hold, bypassing the controllers (plant-only validation). initial_temperature: starts the hot-end,
-    its sensor and the filament at that temperature instead of ambient. diameter_sign and control_enable_t apply to
-    the V3.0 cascade only.
+    machine: "mit" (default) or "v3". physics: "model" (twin/model_definition.py) or "handcoded" (twin/components).
+    model: dict or JSON path overriding the definition file.
+    Run inputs: setpoints, feed_rpm, fan_pwm, gains, first_dt (MIT windup, s), heater/motor mode ("closed", "open", "off")
+    and pwm [%]. schedule: [{"t": s, "set": {...}}] with keys from SETTABLE.
+    drive: recorded {"t", "heater_pwm", "motor_pwm"} [%] replayed with zero-order hold, bypassing the controllers.
+    initial_temperature: warm start [degC]. diameter_sign, control_enable_t: V3.0 only.
     """
 
     def __init__(self, faults=(), seed=0, t_end=1800.0, dt=0.01, log_every=10, warmup=200.0,
@@ -124,7 +116,7 @@ class FrEDTwin:
 
     # ------------------------------------------------------------------ run inputs
     def apply(self, changes: dict) -> None:
-        """Sets run inputs now, as the operator would in the GUI."""
+        """Set run inputs immediately."""
         for key, value in changes.items():
             if key not in SETTABLE:
                 raise KeyError(f"'{key}' is not a run input; expected one of {SETTABLE}")
@@ -233,9 +225,7 @@ class FrEDTwin:
                 "motor_mode": m["motor_mode"], "motor_pwm_open": m["motor_pwm"], "label": self.label, **gains}
 
     def iter_rows(self):
-        """Simulates step by step and yields one logged row every log_every steps (the rows of run()).
-        self.fail_t is set when the health hold trips; the generator stops there. Between rows the caller may call apply()
-        (a live run reacting to the operator), exactly as a schedule entry would."""
+        """Yield one logged row every log_every steps; stop when the health hold trips (self.fail_t)."""
         T0 = self.blocks["heater"].params["T_amb"] if self.initial_temperature is None else float(self.initial_temperature)
         y = {"measured_temperature": T0, "measured_rpm": 0.0, "measured_diameter": 0.0, "fiber_diameter": 0.0}
         self.fail_t, fail_streak = None, 0

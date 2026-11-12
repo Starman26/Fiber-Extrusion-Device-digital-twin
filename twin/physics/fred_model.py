@@ -1,8 +1,7 @@
-"""Reference port of modelo_FrED.m (Angeles & Ponce, FrED_modeling.pdf eqs. 68-72): five coupled ODEs in SI units.
+"""Port of modelo_FrED.m (Angeles & Ponce, FrED_modeling.pdf eqs. 68-72): five coupled ODEs, SI units.
 
-States x = (d [m], T_f [K], T [K], i [A], omega [rad/s]); inputs u = (u_m [V], u_f, u_h, u_a) with u_f, u_h, u_a in [0, 1].
-The hot-end losses use the delayed temperature T(t - tau), as dde23 does in simulacion_FrED.m.
-The equations are the level-1 functions of twin.physics; this module only wires them with the MATLAB parameters.
+States x = (d [m], T_f [K], T [K], i [A], omega [rad/s]); inputs u = (u_m [V], u_f, u_h, u_a), u_f, u_h, u_a in [0, 1].
+Hot-end losses use T(t - tau), as dde23 in simulacion_FrED.m. Uses the level-1 functions of twin.physics.
 """
 import bisect
 import math
@@ -16,7 +15,7 @@ PARAMS = {
     "h": 15.0, "A": 0.01, "c_f": 1800.0, "C_th": 25.0, "K_1": 1.68e-11, "K_2": 1.33, "K_m": 0.0001, "tau": 5.0,
     "R": 1.8, "L": 0.005, "K_e": 0.02, "K_t": 0.02, "J": 0.0001, "b": 0.0001,
 }
-"""Values of modelo_FrED.m (2026-10-02). All are placeholders until identified (FrED_Parameter_Identification.pdf)."""
+"""modelo_FrED.m values (2026-10-02). Placeholders until identified (FrED_Parameter_Identification.pdf)."""
 
 UNITS = {
     "K_mu": "Pa s", "E_a": "J/mol", "R_g": "J/(mol K)", "K_p": "N s/m", "K_v": "m/rad", "rho": "kg/m^3", "g": "m/s^2",

@@ -1,17 +1,12 @@
-"""Real session vs twin: reads a device CSV, extracts its run inputs, runs the twin with them and returns both.
+"""Runs the twin with the inputs of a recorded session and returns both, plus error metrics.
 
     {"path": "validation/data/retrieval/session_20261007_224026.csv", "mode": "closed", "machine": "mit"}
-    {"csv": "<file text>", "mode": "plant"}
+    {"csv": "<file text>", "mode": "plant", "debounce": 2.0}
 
-mode "closed": the twin runs its own controllers with the setpoints, gains and loop modes recorded in the session
-(windup replica included: first_dt is the time the closed loop was started). mode "plant": the recorded heater and
-motor duty cycles are applied directly to the plant, bypassing the controllers (physics-only comparison).
-The twin starts warm at the first measured temperature. The answer is the replay data of the session plus the twin
-columns with the suffix "_twin" on the same time grid (zero-order hold, so no interpolated values appear at the
-jumps), the inferred schedule and error metrics.
-Typing a number in a GUI spinbox applies every intermediate value (feed 0.4 -> 0 -> 0.3 -> ...), each held for a
-fraction of a second. "debounce" (default 2 s) drops numeric settings held shorter than that, keeping the previous
-value until the final one; loop modes are never debounced. Pass "debounce": 0 to replay the log literally.
+mode "closed": twin controllers with the logged setpoints, gains and loop modes.
+mode "plant": logged heater and motor duty applied directly to the plant.
+Twin columns get the suffix "_twin" (zero-order hold on the session grid).
+debounce (s): drops numeric settings held shorter than this (spinbox typing). 0 disables it.
 """
 import json
 import math
@@ -27,7 +22,7 @@ sys.path.insert(0, ROOT)
 from twin import FrEDTwin
 from apps.scripts.replay_json import parse_text, read_request, add_groups
 
-# twin log column -> replay column (same names as the device, suffixed _twin)
+# twin log column -> device column
 TWIN_OUT = {
     "measured_temperature": "temperature_filtered_C", "hot_end_temperature": "hot_end_temperature_C",
     "heater_pwm": "heater_duty_pct", "measured_rpm": "spooler_rpm", "rpm": "spooler_rpm_true",
@@ -58,7 +53,7 @@ def hold(values, fallback=0.0):
 
 
 def derive(data):
-    """Run inputs along the session: schedule entries (closed mode), command drive (plant mode), warm start, first_dt."""
+    """Returns (schedule, drive, T0, first_dt) from the session."""
     S, t = data["series"], data["t"]
     n = len(t)
     fmt = data["format"]
@@ -83,7 +78,7 @@ def derive(data):
         if fmt == "retrieval":
             h_mode = "closed" if at(started, i, 0) else ("open" if at(heater_open, i, 0) else "off")
             m_mode = "closed" if at(motor_closed, i, 0) else ("open" if at(motor_open, i, 0) else "off")
-        else:  # GUI download: closed loop logged with its gains, open loop logs Kp = 0
+        else:  # GUI CSV: open loop logs Kp = 0
             kp = at(gains["temperature_kp"], i)
             h_mode = "off" if at(heater_duty, i) is None else ("open" if kp == 0 else "closed")
             m_mode = "closed" if at(motor_duty, i) is not None else "off"
@@ -115,8 +110,7 @@ def derive(data):
 
 
 def debounce(schedule, hold=2.0, keys=NUMERIC):
-    """Drop numeric settings that were replaced within `hold` seconds (spinbox typing transients).
-    The first entry (initial state) is always kept. Returns (schedule, number of dropped settings)."""
+    """Drops numeric settings replaced within `hold` s, except the first entry. Returns (schedule, n dropped)."""
     if not schedule or hold <= 0:
         return schedule, 0
     t_first = schedule[0]["t"]
@@ -140,13 +134,13 @@ def debounce(schedule, hold=2.0, keys=NUMERIC):
 
 
 def hold_resample(grid, tt, values):
-    """Value of the twin log at each grid time, last sample held (no interpolation across jumps)."""
+    """Zero-order hold of the twin log on the grid."""
     idx = np.searchsorted(tt, grid, side="right") - 1
     return values[np.clip(idx, 0, len(values) - 1)]
 
 
 def real_signal(S, name):
-    """Measured signal to compare; the spooler rpm is logged in two columns depending on the loop mode."""
+    """Measured signal. Spooler rpm is split in two columns by loop mode."""
     if name == "spooler_rpm" and ("spooler_rpm" in S or "spooler_rpm_open_loop" in S):
         closed, open_ = S.get("spooler_rpm"), S.get("spooler_rpm_open_loop")
         n = len(closed or open_)

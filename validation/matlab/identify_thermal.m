@@ -35,9 +35,7 @@ for k = 1:numel(taus)
 end
 [rmse_min, i_min] = min(rmse);
 
-% The RMSE keeps falling slowly up to the end of the grid, so the minimum alone does not fix tau. Two bounds:
-% the temperature keeps rising ~10 s after the duty is cut to 0 % (tau cannot be shorter than that), and for
-% tau above ~50 s the fitted Ktheta turns negative (no convection: unphysical). 20 s is adopted inside 10-50 s.
+% RMSE minimum is shallow. Bounds: T keeps rising ~10 s after the duty cut; Ktheta < 0 above ~50 s. 20 s adopted.
 i_cut = find(u > 0, 1, "last") + 1;                      % first sample with duty 0 after the last on period
 [~, i_peak] = max(Ts(i_cut:end));
 lag_after_cut = (i_peak - 1) * dt;

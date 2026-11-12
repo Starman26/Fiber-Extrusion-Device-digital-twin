@@ -2,20 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import DiameterGauge from './DiameterGauge.jsx'
 import RangeCutter from './RangeCutter.jsx'
 import TemperatureHeatmap, { sessionStats } from './TemperatureHeatmap.jsx'
-import TwinCharts, { useTwinCharts } from './TwinCharts.jsx'
-import { liveCommand, liveEvents, startLive } from '../liveTwin.js'
+import TwinCharts, { CHART_VIEWS, useTwinCharts } from './TwinCharts.jsx'
+import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFred, startLive } from '../liveTwin.js'
+import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
 
 const MODES = [['closed', 'Close loop'], ['open', 'Open loop'], ['off', 'Off']]
 
-// A run starts cold: every setpoint at 0, both loops off, fan and extrusion stopped.
+// Cold start: all setpoints 0, loops off
 const DEFAULTS = {
   machine: 'mit', t_end: 600, seed: 1, first_dt: 0,
   temperature_setpoint: 0, temperature_kp: 1.5, temperature_ki: 0.01, temperature_kd: 0.05, heater_mode: 'off', heater_pwm: 0,
   rpm_setpoint: 0, motor_kp: 0.5, motor_ki: 0.5, motor_kd: 0.05, motor_mode: 'off', motor_pwm: 0,
   feed_rpm: 0, fan_pwm: 0, diameter_setpoint: 0,
 }
-const AMBIENT_C = 21.7
-
 const CHANGEABLE = [
   ['temperature_setpoint', 'Temperature setpoint (°C)'], ['temperature_kp', 'Temperature Kp'], ['temperature_ki', 'Temperature Ki'], ['temperature_kd', 'Temperature Kd'],
   ['heater_mode', 'Heater mode (closed/open/off)'], ['heater_pwm', 'Heater open-loop PWM (%)'],
@@ -26,9 +25,46 @@ const CHANGEABLE = [
 const MODE_KEYS = new Set(['heater_mode', 'motor_mode'])
 const RUN_INPUTS = new Set(CHANGEABLE.map(([key]) => key))
 const FLUSH_MS = 250
-const APPLY_DELAY_MS = 500 // debounce for typed edits sent to a running twin
+const APPLY_DELAY_MS = 500 // debounce before sending edits
+const FRED_KEY = 'fredTarget'
 
-// Collects the rows streamed by live_twin.py.
+// "host", "host:port" or a session CSV path to replay
+function fredRequest(target) {
+  const text = String(target || '').trim().replace(/^"|"$/g, '')
+  if (/\.csv$/i.test(text)) return { replay: text, speed: 1 }
+  const [host, port] = text.split(':')
+  return { host, port: Number(port) || 5555 }
+}
+
+const fmt = (v, d = 3) => (Number.isFinite(v) ? v.toFixed(d) : '—')
+const MODE_LABEL = { closed: 'Close loop', open: 'Open loop', off: 'Off' }
+
+function shortTarget(target) {
+  const text = String(target || '').trim().replace(/^"|"$/g, '')
+  return text.split(/[/\\]/).filter(Boolean).pop() || text
+}
+
+function spanOf(values, digits, unit) {
+  let lo = Infinity
+  let hi = -Infinity
+  let n = 0
+  for (const value of values || []) {
+    if (!Number.isFinite(value)) continue
+    n += 1
+    if (value < lo) lo = value
+    if (value > hi) hi = value
+  }
+  if (!n) return null
+  return `${lo.toFixed(digits)}–${hi.toFixed(digits)}${unit ? ` ${unit}` : ''}`
+}
+
+function modeOf(closed, open, raw) {
+  if (raw === 'closed' || raw === 'open' || raw === 'off') return raw
+  if (closed) return 'closed'
+  if (open) return 'open'
+  return 'off'
+}
+
 function liveStore(head) {
   const store = { id: head.id, machine: head.machine, groups: head.groups, t_end: head.t_end, t: [], series: {}, labels: [], last: null }
   store.push = (msg) => {
@@ -70,19 +106,26 @@ function indexAt(times, time) {
 }
 
 function seriesOf(data, names) {
+  if (!data?.series) return null
   for (const name of names) {
-    const values = data.series?.[name]
+    const values = data.series[name]
     if (values?.some(Number.isFinite)) return values
   }
   return null
 }
 
-function twinHeatSession(data) {
+function twinHeatSession(data, source = 'real') {
   if (!data?.t?.length) return null
-  const filtered = seriesOf(data, ['temperature_filtered_C', 'measured_temperature'])
-  const raw = seriesOf(data, ['hot_end_temperature_C', 'temperature_raw_C', 'temperature_raw'])
+  const filtered = source === 'twin'
+    ? seriesOf(data, ['temperature_filtered_C_twin', 'temperature_filtered_C_sync'])
+    : seriesOf(data, ['temperature_filtered_C', 'measured_temperature'])
+  const raw = source === 'twin'
+    ? null
+    : seriesOf(data, ['hot_end_temperature_C', 'temperature_raw_C', 'temperature_raw'])
   const setpoint = seriesOf(data, ['target_temperature_C', 'temperature_setpoint'])
-  const duty = seriesOf(data, ['heater_duty_pct', 'heater_duty'])
+  const duty = source === 'twin'
+    ? seriesOf(data, ['heater_duty_pct_twin'])
+    : seriesOf(data, ['heater_duty_pct', 'heater_duty'])
   if (!filtered && !raw) return null
   const blank = data.t.map(() => NaN)
   return {
@@ -103,35 +146,27 @@ function heatScale(session) {
   return { min, max }
 }
 
-const CHART_SLOTS = [
-  ['DC Spooling Motor', 'rpm'],
-  ['Extrusion and fan', 'rpm'],
-  ['Diameter', 'mm'],
-]
+const CAMERA = '#1f5fbf'
+const IG = '#0e8a9c'
+const TWIN_FREE = '#d08a00'
+const TWIN_SYNC = '#7b3fa0'
 
-function ChartSlots() {
-  return (
-    <div className="screen sim-screen replay-main">
-      <div className="replay-body">
-        <div className="playback-twin-heat twin-slot-heat">
-          <div className="chart-head">
-            <span className="chart-title">Temperature<span className="chart-unit"> (°C)</span></span>
-          </div>
-          <div className="twin-slot-plot" />
-        </div>
-        <div className="chart-grid">
-          {CHART_SLOTS.map(([title, unit]) => (
-            <figure key={title} className="chart">
-              <figcaption className="chart-head">
-                <span className="chart-title">{title}<span className="chart-unit"> ({unit})</span></span>
-              </figcaption>
-              <div className="twin-slot-plot" />
-            </figure>
-          ))}
-        </div>
-      </div>
-    </div>
-  )
+function seriesValues(series, ...names) {
+  for (const name of names) {
+    const values = series?.[name]
+    if (values?.some(Number.isFinite)) return values
+  }
+  return null
+}
+
+function diameterTraces(series) {
+  if (!series) return []
+  return [
+    { name: 'Camera', values: seriesValues(series, 'diameter_mm', 'measured_diameter'), color: CAMERA },
+    { name: 'IG-028 (extra)', values: seriesValues(series, 'ig_mm_mean_window'), color: IG, min: 0.1 },
+    { name: 'Twin', values: seriesValues(series, 'fiber_diameter_mm_twin'), color: TWIN_FREE },
+    { name: 'Synced', values: seriesValues(series, 'fiber_diameter_mm_sync'), color: TWIN_SYNC },
+  ].filter((trace) => trace.values)
 }
 
 function plannedSession(seconds) {
@@ -320,6 +355,522 @@ function Pick({ label, value, options, onChange, width, placeholder = '' }) {
   )
 }
 
+function StatusPill({ on, children }) {
+  return <span className={`playback-pill fred-status${on ? ' active' : ''}`}>{children}</span>
+}
+
+function Stat({ label, value, range, unit, on = true, hideEmpty = false }) {
+  const empty = value == null || value === '—'
+  if (hideEmpty && empty && !range) return null
+  return (
+    <div className={`fred-stat${on ? '' : ' off'}`}>
+      <span className="fred-stat-label">{label}{unit ? <span className="field-unit"> {unit}</span> : null}</span>
+      <span className="fred-stat-now">{empty ? '—' : value}</span>
+      {range ? <span className="fred-stat-range">{range}</span> : <span className="fred-stat-range"> </span>}
+    </div>
+  )
+}
+
+function Kpi({ label, unit, value, hint, pair = false }) {
+  return (
+    <div className={`fred-kpi${pair ? ' pair' : ''}`}>
+      <span className="fred-kpi-label">{label}{unit ? <span className="field-unit"> {unit}</span> : null}</span>
+      <strong className="fred-kpi-value">{value}</strong>
+      {hint ? <span className="fred-kpi-hint">{hint}</span> : null}
+    </div>
+  )
+}
+
+function pickNow(view, real, twin) {
+  if (view === 'twin') return Number.isFinite(twin) ? twin : real
+  return real
+}
+
+function showNow(view, real, twin, digits) {
+  if (view === 'compare') return `${fmt(real, digits)} / ${fmt(twin, digits)}`
+  return fmt(pickNow(view, real, twin), digits)
+}
+
+// Camera first, IG-028 as fallback
+function showDiameter(view, ig, cam, twin) {
+  const realText = cam > 0.05 ? fmt(cam) : ig > 0.1 ? `${fmt(ig)} IG` : (Number.isFinite(cam) || Number.isFinite(ig) ? 'no fiber' : '—')
+  const twinText = fmt(twin)
+  if (view === 'compare') return `${realText} / ${twinText}`
+  if (view === 'twin') return Number.isFinite(twin) ? twinText : realText
+  return realText
+}
+
+function FredControls({ data, idx, target, view = 'real' }) {
+  const at = (...names) => {
+    if (!data?.series) return NaN
+    const i = Math.max(0, idx)
+    for (const name of names) {
+      const values = data.series[name]
+      if (!values?.length) continue
+      const v = values[Math.min(i, values.length - 1)]
+      if (Number.isFinite(v)) return v
+    }
+    return NaN
+  }
+  const flag = (...names) => at(...names) > 0
+  const series = (...names) => seriesOf(data, names)
+  const rawHeater = data?.series?.heater_mode?.[Math.min(idx, (data.series.heater_mode?.length || 1) - 1)]
+  const rawMotor = data?.series?.motor_mode?.[Math.min(idx, (data.series.motor_mode?.length || 1) - 1)]
+  const heater = modeOf(flag('device_started'), flag('heater_open_loop_enabled'), rawHeater)
+  const motor = modeOf(flag('dc_motor_close_loop_enabled'), flag('dc_motor_open_loop_enabled'), rawMotor)
+  const tSet = at('target_temperature_C', 'temperature_setpoint', 'temperature_setpoint_logged_C')
+  const tReal = at('temperature_filtered_C', 'measured_temperature', 'hot_end_temperature_C')
+  const tTwin = at('temperature_filtered_C_twin', 'temperature_filtered_C_sync')
+  const tDuty = at('heater_duty_pct', 'heater_duty')
+  const tPwm = at('heater_open_loop_pwm_pct', 'heater_pwm')
+  const tKp = at('temperature_kp')
+  const tKi = at('temperature_ki')
+  const tKd = at('temperature_kd')
+  const mSet = at('motor_setpoint_rpm', 'rpm_setpoint', 'spooler_setpoint_rpm')
+  const mReal = at('spooler_rpm', 'measured_rpm')
+  const mTwin = at('spooler_rpm_twin', 'spooler_rpm_sync')
+  const mDuty = at('spooler_duty_pct', 'motor_duty')
+  const mPwm = at('dc_motor_open_loop_pwm_pct', 'motor_pwm')
+  const mKp = at('motor_kp')
+  const mKi = at('motor_ki')
+  const mKd = at('motor_kd')
+  const feed = at('extrusion_motor_rpm', 'feed_rpm', 'extruder_rpm_logged')
+  const fan = at('fan_duty_pct', 'fan_pwm', 'fan_duty', 'fan_duty_logged_pct')
+  const dSet = at('target_diameter_mm', 'diameter_setpoint', 'diameter_setpoint_logged_mm')
+  const dCam = at('diameter_mm', 'measured_diameter')
+  const dIg = at('ig_mm_mean_window')
+  const dTwin = at('fiber_diameter_mm_sync', 'fiber_diameter_mm_twin')
+  const cameraOn = flag('camera_feedback_enabled')
+  const waiting = !data?.t?.length
+  const pair = view === 'compare'
+  const active = [
+    heater !== 'off' || tSet > 0 ? `Heater ${MODE_LABEL[heater].toLowerCase()} · ${spanOf(series('target_temperature_C', 'temperature_setpoint', 'temperature_setpoint_logged_C'), 1, '°C') || `${fmt(tSet, 1)} °C`}` : null,
+    motor !== 'off' || mSet > 0 ? `Motor ${MODE_LABEL[motor].toLowerCase()} · ${spanOf(series('motor_setpoint_rpm', 'rpm_setpoint', 'spooler_setpoint_rpm'), 1, 'rpm') || `${fmt(mSet, 1)} rpm`}` : null,
+    feed > 0 ? `Extrusion · ${spanOf(series('extrusion_motor_rpm', 'feed_rpm', 'extruder_rpm_logged'), 2, 'rpm') || `${fmt(feed, 2)} rpm`}` : null,
+    fan > 0 ? `Fan · ${spanOf(series('fan_duty_pct', 'fan_pwm', 'fan_duty', 'fan_duty_logged_pct'), 0, '%') || `${fmt(fan, 0)} %`}` : null,
+    dSet > 0 ? `Diameter target · ${spanOf(series('target_diameter_mm', 'diameter_setpoint', 'diameter_setpoint_logged_mm'), 3, 'mm') || `${fmt(dSet)} mm`}` : null,
+    cameraOn ? 'Camera feedback on' : null,
+  ].filter(Boolean)
+  return (
+    <>
+      <p className="gui-label fred-follow" title={String(target || '')}>
+        {waiting ? `Waiting for rows from ${shortTarget(target)}…` : `Following ${shortTarget(target)} · ${data.t.length} rows`}
+      </p>
+      <div className="fred-kpis">
+        <Kpi label="Temperature" unit="°C" value={showNow(view, tReal, tTwin, 1)} hint={pair ? 'device / twin' : null} pair={pair} />
+        <Kpi label="Diameter" unit="mm" value={showDiameter(view, dIg, dCam, dTwin)} hint={pair ? 'device / twin' : null} pair={pair} />
+        <Kpi label="Spooler" unit="rpm" value={showNow(view, mReal, mTwin, 1)} hint={pair ? 'device / twin' : null} pair={pair} />
+        <Kpi label="Extrusion" unit="rpm" value={fmt(feed, 2)} />
+        <Kpi label="Fan" unit="%" value={fmt(fan, 0)} />
+      </div>
+      <div className="fred-meta">
+        {active.length ? active.map((text) => <span key={text}>{text}</span>) : <span>No setpoints active yet</span>}
+      </div>
+      <Block title="Temperature" action={<StatusPill on={heater !== 'off'}>{MODE_LABEL[heater]}</StatusPill>}>
+        <div className="fred-stats">
+          <Stat label="Setpoint" unit="°C" value={fmt(tSet, 1)} range={spanOf(series('target_temperature_C', 'temperature_setpoint', 'temperature_setpoint_logged_C'), 1, '°C')} on={heater !== 'off' || tSet > 0} />
+          <Stat label={pair ? 'Now device / twin' : 'Now'} unit="°C" value={showNow(view, tReal, tTwin, 1)} range={spanOf(series(view === 'twin' ? 'temperature_filtered_C_twin' : 'temperature_filtered_C', 'measured_temperature', 'hot_end_temperature_C'), 1, '°C')} />
+          <Stat label="Heater duty" unit="%" value={fmt(tDuty, 0)} range={spanOf(series('heater_duty_pct', 'heater_duty'), 0, '%')} on={tDuty > 0} />
+          {heater === 'open' && <Stat label="Open loop PWM" unit="%" value={fmt(tPwm, 0)} range={spanOf(series('heater_open_loop_pwm_pct'), 0, '%')} />}
+        </div>
+        {[tKp, tKi, tKd].some(Number.isFinite) && (
+          <p className="fred-pid">Kp {fmt(tKp, 2)} · Ki {fmt(tKi, 3)} · Kd {fmt(tKd, 2)}</p>
+        )}
+      </Block>
+      <Block title="DC spooling motor" action={<StatusPill on={motor !== 'off'}>{MODE_LABEL[motor]}</StatusPill>}>
+        <div className="fred-stats">
+          <Stat label="Setpoint" unit="rpm" value={fmt(mSet, 1)} range={spanOf(series('motor_setpoint_rpm', 'rpm_setpoint', 'spooler_setpoint_rpm'), 1, 'rpm')} on={motor !== 'off' || mSet > 0} />
+          <Stat label={pair ? 'Now device / twin' : 'Now'} unit="rpm" value={showNow(view, mReal, mTwin, 1)} range={spanOf(series(view === 'twin' ? 'spooler_rpm_twin' : 'spooler_rpm', 'measured_rpm'), 1, 'rpm')} />
+          <Stat label="Duty" unit="%" value={fmt(mDuty, 0)} range={spanOf(series('spooler_duty_pct', 'motor_duty'), 0, '%')} on={mDuty > 0} />
+          {motor === 'open' && <Stat label="Open loop PWM" unit="%" value={fmt(mPwm, 0)} range={spanOf(series('dc_motor_open_loop_pwm_pct'), 0, '%')} />}
+        </div>
+        {[mKp, mKi, mKd].some(Number.isFinite) && (
+          <p className="fred-pid">Kp {fmt(mKp, 2)} · Ki {fmt(mKi, 2)} · Kd {fmt(mKd, 2)}</p>
+        )}
+      </Block>
+      <Block title="Extrusion and fan" action={<StatusPill on={feed > 0 || fan > 0}>{feed > 0 || fan > 0 ? 'On' : 'Off'}</StatusPill>}>
+        <div className="fred-stats">
+          <Stat label="Extrusion" unit="rpm" value={fmt(feed, 2)} range={spanOf(series('extrusion_motor_rpm', 'feed_rpm', 'extruder_rpm_logged'), 2, 'rpm')} on={feed > 0} />
+          <Stat label="Fan PWM" unit="%" value={fmt(fan, 0)} range={spanOf(series('fan_duty_pct', 'fan_pwm', 'fan_duty', 'fan_duty_logged_pct'), 0, '%')} on={fan > 0} />
+        </div>
+      </Block>
+      <Block title="Diameter" action={<StatusPill on={cameraOn || dSet > 0}>{cameraOn ? 'Camera feedback' : dSet > 0 ? 'Target on' : 'Off'}</StatusPill>}>
+        <div className="fred-stats">
+          <Stat label="Target" unit="mm" value={fmt(dSet)} range={spanOf(series('target_diameter_mm', 'diameter_setpoint', 'diameter_setpoint_logged_mm'), 3, 'mm')} on={dSet > 0} />
+          <Stat label={pair ? 'Now device / twin' : 'Now'} unit="mm" value={showDiameter(view, dIg, dCam, dTwin)} />
+          {view !== 'twin' && <Stat label="Camera" unit="mm" value={fmt(dCam)} range={spanOf(series('diameter_mm', 'measured_diameter'), 3, 'mm')} />}
+          {view !== 'twin' && Number.isFinite(dIg) && <Stat label="IG-028 (extra)" unit={dIg > 0.1 ? 'mm' : ''} value={dIg > 0.1 ? fmt(dIg) : 'no fiber'} range={spanOf(series('ig_mm_mean_window'), 3, 'mm')} on={dIg > 0.1} />}
+        </div>
+      </Block>
+    </>
+  )
+}
+
+// Limits match the FrED GUI widgets
+const ACTUATE = [
+  { key: 'target_temperature_C', label: 'Temperature', unit: '°C', min: 65, max: 150, step: 1, knob: true },
+  { key: 'extrusion_motor_rpm', label: 'Extrusion', unit: 'rpm', min: 0, max: 2, step: 0.01, knob: true },
+  { key: 'fan_duty_pct', label: 'Fan duty', unit: '%', min: 0, max: 100, step: 1, knob: true },
+  { key: 'motor_setpoint_rpm', label: 'Spooler setpoint', unit: 'rpm', min: 0, max: 60 },
+  { key: 'target_diameter_mm', label: 'Target diameter', unit: 'mm', min: 0.3, max: 0.6 },
+]
+
+function actuateText(values) {
+  return Object.entries(values || {}).map(([key, value]) => {
+    const item = ACTUATE.find((a) => a.key === key)
+    return item ? `${item.label} ${value} ${item.unit}` : `${key} ${value}`
+  }).join(' · ')
+}
+
+function machineSetpoints(data) {
+  const out = {}
+  for (const { key } of ACTUATE) {
+    const values = data?.series?.[key]
+    let v = NaN
+    for (let i = (values?.length || 0) - 1; i >= 0; i -= 1) if (Number.isFinite(values[i])) { v = values[i]; break }
+    out[key] = Number.isFinite(v) ? String(Number(v.toFixed(3))) : ''
+  }
+  return out
+}
+
+// Knobs send after APPLY_DELAY_MS, number fields on Enter or blur.
+function FredActuate({ data, status, onSend }) {
+  const pendingRef = useRef({}) // key -> { value, state: 'typing' | 'edit' | 'sent' | 'acked', at }
+  const timer = useRef(null)
+  const [, bump] = useState(0)
+  const [error, setError] = useState('')
+  const machine = machineSetpoints(data)
+  const machineRef = useRef(machine)
+  machineRef.current = machine
+  const pending = pendingRef.current
+  const shown = (key) => (pending[key] ? pending[key].value : machine[key])
+  const rerender = () => bump((n) => n + 1)
+
+  const flush = () => {
+    const values = {}
+    const p = pendingRef.current
+    let bad = ''
+    for (const { key, label, unit, min, max } of ACTUATE) {
+      const item = p[key]
+      if (!item || item.state !== 'edit') continue
+      const v = Number(item.value)
+      if (String(item.value).trim() === '' || !Number.isFinite(v) || v < min || v > max) { bad = `${label} must be between ${min} and ${max} ${unit}`; continue }
+      if (Math.abs(v - Number(machineRef.current[key])) < 1e-9) { delete p[key]; continue }
+      values[key] = v
+      p[key] = { ...item, state: 'sent', at: Date.now() }
+    }
+    setError(bad)
+    rerender()
+    if (Object.keys(values).length) onSend(values)
+  }
+
+  const edit = (key, state = 'edit') => (value) => {
+    pendingRef.current[key] = { value, state }
+    rerender()
+    if (state !== 'edit') return
+    clearTimeout(timer.current)
+    timer.current = setTimeout(flush, APPLY_DELAY_MS)
+  }
+  const commit = (key) => {
+    const item = pendingRef.current[key]
+    if (!item || item.state !== 'typing') return
+    item.state = 'edit'
+    clearTimeout(timer.current)
+    flush()
+  }
+
+  // Keep acked values until the rows report them, drop sent edits on refusal.
+  useEffect(() => {
+    if (!status) return
+    const p = pendingRef.current
+    if (status.applied) {
+      for (const [key, value] of Object.entries(status.applied)) p[key] = { value: String(value), state: 'acked', at: Date.now() }
+    } else if (!status.ok) {
+      for (const key of Object.keys(p)) if (p[key].state === 'sent') delete p[key]
+    }
+    rerender()
+  }, [status])
+
+  useEffect(() => {
+    const p = pendingRef.current
+    let changed = false
+    for (const [key, item] of Object.entries(p)) {
+      const reached = Math.abs(Number(item.value) - Number(machine[key])) < 1e-6
+      if (item.state === 'acked' && (reached || Date.now() - item.at > 3000)) { delete p[key]; changed = true }
+      if (item.state === 'sent' && Date.now() - item.at > 10000) { delete p[key]; changed = true } // no reply in 10 s
+    }
+    if (changed) rerender()
+  }, [data])
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  const inFlight = Object.values(pending).some((item) => item.state === 'sent' || item.state === 'edit')
+  return (
+    <section className="gui-block fred-actuate">
+      <div className="gui-head diameter-line">
+        <span className="gui-toggle">Control the FrED</span>
+        <span className="playback-pill fred-status active">{inFlight ? 'Sending…' : 'Live'}</span>
+      </div>
+      <div className="twin-dials">
+        {ACTUATE.filter((item) => item.knob).map(({ key, label, unit, min, max, step }) => (
+          <Knob key={key} label={label} unit={unit} min={min} max={max} step={step} value={shown(key) === '' ? min : shown(key)} onChange={edit(key)} />
+        ))}
+      </div>
+      <div className="gui-row">
+        {ACTUATE.filter((item) => !item.knob).map(({ key, label, unit, min, max }) => (
+          <label key={key} className="gui-field" style={{ width: '7.6rem' }} title={`${min} to ${max} ${unit} · Enter to send`}>
+            <span className="gui-label">{label}<span className="field-unit"> {unit}</span></span>
+            <input
+              className="field-input"
+              value={shown(key)}
+              onChange={(e) => edit(key, 'typing')(e.target.value)}
+              onBlur={() => commit(key)}
+              onKeyDown={(e) => { if (e.key === 'Enter') commit(key) }}
+            />
+          </label>
+        ))}
+      </div>
+      {error && <p className="refresh-error">{error}</p>}
+      {status && <p className={status.ok ? 'gui-label' : 'refresh-error'}>{status.text}</p>}
+      <p className="gui-label">Changes go to the machine as you make them. The heater and motors are switched on and off at the machine, and the FrED must have “Allow digital twin control” ticked.</p>
+    </section>
+  )
+}
+
+// Twin syncs diameter only in extrusion_ok
+const PHASE_TEXT = {
+  '': 'Not marked', waiting: 'Waiting', extrusion_ok: 'Extrusion OK',
+  fiber_broke: 'Fiber broke', insufficient_material: 'Insufficient material', other: 'Other',
+}
+const FAULTS = [['fiber_broke', 'Fiber broke'], ['insufficient_material', 'Insufficient material'], ['other', 'Other']]
+// shadow_twin.py auto-sets fiber_broke after 3 s with no diameter reading, and back after 3 s with one.
+
+function lastOf(values) {
+  for (let i = (values?.length || 0) - 1; i >= 0; i -= 1) if (values[i] !== null && values[i] !== undefined) return values[i]
+  return undefined
+}
+
+function FiberPhase({ data, canLabel, note, onPhase }) {
+  const [other, setOther] = useState(null)
+  const t = data?.t || []
+  const S = data?.series || {}
+  const phase = String(lastOf(S.phase) ?? '')
+  const ok = phase === 'extrusion_ok'
+  const fault = phase === 'fiber_broke' || phase === 'insufficient_material' || phase === 'other'
+  let since = null
+  if (S.phase) for (let i = t.length - 1; i >= 0; i -= 1) { if (String(S.phase[i] ?? '') !== phase) break; since = t[i] }
+
+  const pick = (id) => {
+    if (id === 'other') { setOther(''); return }
+    onPhase(id, 'operator')
+  }
+
+  return (
+    <section className={`gui-block fiber-phase${fault ? ' alert' : ''}`}>
+      <div className="gui-head diameter-line">
+        <span className="gui-toggle">Fiber</span>
+        <span className={`playback-pill fred-status${ok ? ' active' : ''}`}>{PHASE_TEXT[phase] ?? phase}</span>
+      </div>
+      {!ok && !fault && (
+        <div className="gui-row">
+          <button type="button" className="playback-pill active" disabled={!canLabel} onClick={() => onPhase('extrusion_ok', '')}
+            title={canLabel ? 'Mark now as the start of good extrusion: the twin starts predicting and syncing the diameter' : 'Only with the real FrED'}>
+            Extrusion OK
+          </button>
+          <span className="gui-label">The twin predicts the diameter from this mark on.</span>
+        </div>
+      )}
+      {ok && <p className="gui-label">Since {fmt(since, 1)} s · a lost fiber is marked by itself after 3 s.</p>}
+      {fault && (
+        <div className="fiber-alert fiber-banner" role="alert">
+          <strong>{PHASE_TEXT[phase]} since {fmt(since, 1)} s. What happened?</strong>
+          <div className="gui-row">
+            {FAULTS.map(([id, name]) => (
+              <button key={id} type="button" className={`playback-pill${id === phase ? ' active' : ''}`} disabled={!canLabel} onClick={() => pick(id)}>{name}</button>
+            ))}
+            <button type="button" className="playback-pill" disabled={!canLabel} onClick={() => onPhase('extrusion_ok', 'false alarm (operator)')}>False alarm · continue</button>
+          </div>
+          {other !== null && (
+            <div className="gui-row">
+              <input className="field-input" autoFocus placeholder="What happened?" value={other} onChange={(e) => setOther(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { onPhase('other', other); setOther(null) } }} />
+              <button type="button" className="playback-pill active" onClick={() => { onPhase('other', other); setOther(null) }}>Mark</button>
+              <button type="button" className="playback-pill" onClick={() => setOther(null)}>Cancel</button>
+            </div>
+          )}
+          <span className="gui-label">Back to Extrusion OK by itself when the camera measures again for 3 s.</span>
+        </div>
+      )}
+      {note && <p className={note.ok ? 'gui-label' : 'refresh-error'}>{note.text}</p>}
+    </section>
+  )
+}
+
+// Same as twin/faults/catalog.py. Last field: physical support (fred-device-mod/twin_faults.py)
+const FAULT_CATALOG = [
+  ['heater_degraded', 'Thermal', 'Heater degraded (60 % power)', true],
+  ['thermistor_drift', 'Thermal', 'Temperature sensor drift (+8 °C)', true],
+  ['feed_slip', 'Extruder', 'Feed slip / starvation (30 % lost)', true],
+  ['nozzle_clog', 'Extruder', 'Partial nozzle clog (50 %)', false],
+  ['bearing_wear', 'Winding', 'Take-up bearing wear (drive x0.65)', true],
+  ['encoder_missed', 'Winding', 'Encoder missing pulses (20 %)', true],
+  ['belt_slip', 'Winding', 'Belt slip (20 %)', false],
+  ['fan_degraded', 'Cooling', 'Fan degraded (30 % airflow)', true],
+  ['camera_bias', 'Measurement', 'Camera calibration offset (+0.05 mm)', true],
+  ['camera_dropout', 'Measurement', 'Camera dropping frames (60 %)', true],
+]
+const FAULT_STATUS = { queued: 'Queued', active: 'Active', done: 'Done', cancelled: 'Cancelled' }
+const mmss = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '—')
+
+function FailurePanel({ queue, note, canPhysical, physicalWhy, now, onSend, onCancel }) {
+  const [kind, setKind] = useState('')
+  const [inTwin, setInTwin] = useState(true)
+  const [physical, setPhysical] = useState(true)
+  const item = FAULT_CATALOG.find(([id]) => id === kind)
+  const physicalOk = canPhysical && item?.[3]
+  const physicalOff = !canPhysical ? physicalWhy : !item ? 'Pick a failure to enable the physical FrED' : !item[3] ? 'This failure exists only in the twin' : ''
+  const options = FAULT_CATALOG.map(([id, group, label, phys]) => [id, `${group} · ${label}${phys ? '' : ' (twin only)'}`])
+  const send = () => {
+    if (!kind) return
+    onSend(kind, { twin: inTwin || !physicalOk || !physical, physical: Boolean(physicalOk && physical) })
+  }
+  return (
+    <section className="gui-block failure-panel">
+      <div className="gui-head diameter-line">
+        <span className="gui-toggle">Send failure</span>
+      </div>
+      <div className="gui-row">
+        <Pick label="Failure" value={kind} options={options} onChange={setKind} width="100%" placeholder="Select" />
+      </div>
+      <div className="gui-row failure-targets">
+        <label className="twin-inline"><input type="checkbox" checked={inTwin} onChange={(e) => setInTwin(e.target.checked)} /> <span>In the twin</span></label>
+        <label className="twin-inline" title={physicalOk ? 'The real machine reproduces it (needs “Allow fault injection” ticked on the FrED)' : physicalOff}>
+          <input type="checkbox" checked={Boolean(physicalOk && physical)} disabled={!physicalOk} onChange={(e) => setPhysical(e.target.checked)} /> <span>In the physical FrED</span>
+        </label>
+      </div>
+      {physicalOff && <p className="gui-label">Physical FrED: {physicalOff}</p>}
+      <div className="gui-row">
+        <button type="button" className="playback-pill active" disabled={!kind} onClick={send}>Send failure</button>
+        <span className="gui-label">Starts 10–20 s after sending, lasts 2–4 min (random). Labelled by itself.</span>
+      </div>
+      {note && <p className={note.ok ? 'gui-label' : 'refresh-error'}>{note.text}</p>}
+      {queue.length > 0 && (
+        <div className="failure-queue">
+          {queue.slice().reverse().map((f) => (
+            <div key={f.id} className={`failure-item ${f.status}`}>
+              <span className={`playback-pill fred-status${f.status === 'active' ? ' active' : ''}`}>{FAULT_STATUS[f.status] || f.status}</span>
+              <span className="failure-text">
+                <strong>{f.label}</strong>
+                <span className="gui-label">
+                  {[f.twin && 'twin', f.physical && 'physical FrED'].filter(Boolean).join(' + ')}
+                  {f.status === 'queued' && ' · starts at a random moment'}
+                  {f.status === 'active' && ` · since ${mmss(f.start_t)} · ${mmss(now - f.start_t)} elapsed`}
+                  {f.status === 'done' && ` · ${mmss(f.start_t)} → ${mmss(f.end_t)} (${mmss(f.end_t - f.start_t)})`}
+                  {f.note ? ` · ${f.note}` : ''}
+                </span>
+              </span>
+              {(f.status === 'queued' || f.status === 'active') && (
+                <button type="button" className="icon-btn" aria-label={f.status === 'active' ? 'End this failure now' : 'Cancel this failure'} title={f.status === 'active' ? 'End now' : 'Cancel'} onClick={() => onCancel(f.id)}>×</button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+// Simulator runs only, FrED runs already have a CSV in outputs/
+function snapshotCsv(snap) {
+  const keys = Object.keys(snap.series || {}).filter((key) => key !== 't_s' && key !== 't')
+  const cell = (v) => (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? '' : String(v))
+  const lines = [['t_s', ...keys].join(',')]
+  for (let i = 0; i < snap.t.length; i += 1) lines.push([cell(snap.t[i]), ...keys.map((key) => cell(snap.series[key][i]))].join(','))
+  return lines.join('\n') + '\n'
+}
+
+function localName(date) {
+  const two = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`
+}
+
+function SaveRunDialog({ ask, onClose }) {
+  const fred = ask.kind === 'fred'
+  const [name, setName] = useState(`${fred ? 'FrED + twin' : 'Twin simulation'} ${localName(ask.stamp)}`)
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const minutes = Number.isFinite(ask.durationS) ? (ask.durationS / 60).toFixed(1) : '—'
+
+  const save = async () => {
+    if (!cloud) { setError('The database is not configured in this app (VITE_SUPABASE_URL); the file stays in outputs/.'); return }
+    if (!name.trim()) { setError('Give the run a name'); return }
+    setError('')
+    try {
+      setBusy(fred ? 'Reading the run file…' : 'Preparing the CSV…')
+      const text = fred ? await runFileText(ask.file) : snapshotCsv(ask.snap)
+      setBusy('Uploading to the database…')
+      const already = await findExperiment(text)
+      if (!already) {
+        await uploadExperiment({
+          name, notes, filename: fred ? ask.file : `twin_sim_${localName(ask.stamp).replace(/[-: ]/g, '')}.csv`,
+          text, durationS: ask.durationS, sampleCount: ask.rows,
+        })
+      }
+      if (fred) {
+        setBusy('Deleting the local copy…')
+        await deleteRunFile(ask.file)
+      }
+      onClose(already ? 'This run was already in the database; local copy deleted.' : `Saved “${name.trim()}” to the database.`)
+    } catch (e) {
+      setBusy('')
+      setError(`${e.message || e}. Nothing was deleted${fred ? `: the file is still in outputs/${ask.file}` : ''}.`)
+    }
+  }
+
+  const discard = async () => {
+    setError('')
+    try {
+      if (fred) {
+        setBusy('Deleting…')
+        await deleteRunFile(ask.file)
+      }
+      onClose('Run discarded.')
+    } catch (e) {
+      setBusy('')
+      setError(e.message || String(e))
+    }
+  }
+
+  return (
+    <div className="twin-save-backdrop" role="presentation">
+      <div className="twin-save-dialog" role="dialog" aria-modal="true" aria-labelledby="twin-save-title">
+        <h3 id="twin-save-title">Run finished</h3>
+        <p className="gui-label">
+          {fred ? 'Real FrED with its twin' : 'Twin simulation'} · {ask.rows} rows · {minutes} min{fred ? ` · ${ask.file}` : ''}
+        </p>
+        <label className="gui-field">
+          <span className="gui-label">Name</span>
+          <input className="field-input" value={name} onChange={(e) => setName(e.target.value)} disabled={Boolean(busy)} autoFocus />
+        </label>
+        <label className="gui-field">
+          <span className="gui-label">Notes (optional)</span>
+          <textarea className="field-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={Boolean(busy)} />
+        </label>
+        {error && <p className="refresh-error">{error}</p>}
+        {busy && <p className="gui-label">{busy}</p>}
+        <div className="twin-save-actions">
+          <button type="button" className="playback-pill" onClick={discard} disabled={Boolean(busy)}>Discard</button>
+          {fred && error && (
+            <button type="button" className="playback-pill" onClick={() => onClose(`Kept in outputs/${ask.file}`)} disabled={Boolean(busy)}>Keep local file</button>
+          )}
+          <button type="button" className="playback-pill active" onClick={save} disabled={Boolean(busy)}>Save to database</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function Pid({ children }) {
   const [open, setOpen] = useState(false)
   return (
@@ -335,6 +886,38 @@ function Pid({ children }) {
   )
 }
 
+function TwinReadout({ data, idx }) {
+  const at = (name) => {
+    const values = data?.series?.[name]
+    if (!values?.length) return NaN
+    const v = values[Math.min(idx, values.length - 1)]
+    return Number.isFinite(v) ? v : NaN
+  }
+  const ig = at('ig_mm_mean_window')
+  const cam = at('diameter_mm')
+  const items = [
+    { name: 'D Camera (real)', value: cam > 0.05 ? fmt(cam) : Number.isFinite(cam) ? 'no fiber' : '—', unit: cam > 0.05 ? 'mm' : '' },
+    ...(Number.isFinite(ig) ? [{ name: 'D IG-028 (extra)', value: ig > 0.1 ? fmt(ig) : 'no fiber', unit: ig > 0.1 ? 'mm' : '' }] : []),
+    { name: 'D Twin, inputs only', value: fmt(at('fiber_diameter_mm_twin')), unit: 'mm' },
+    { name: 'D Twin, synced to camera', value: fmt(at('fiber_diameter_mm_sync')), unit: 'mm' },
+    { name: 'D Residual camera - twin', value: fmt(at('residual_mm')), unit: 'mm' },
+    { name: 'Level learned k_sync', value: fmt(at('k_sync')), unit: '' },
+    { name: 'Temperature device / twin', value: `${fmt(at('temperature_filtered_C'), 1)} / ${fmt(at('temperature_filtered_C_twin'), 1)}`, unit: '°C' },
+    { name: 'Spool device / twin', value: `${fmt(at('spooler_rpm'), 1)} / ${fmt(at('spooler_rpm_twin'), 1)}`, unit: 'rpm' },
+  ]
+  return (
+    <div className="playback-shelf" aria-label="Variables at the selected point">
+      {items.map((item) => (
+        <span key={item.name} className="playback-var">
+          <span className="playback-var-name">{item.name}</span>
+          <strong>{item.value}</strong>
+          {item.unit ? <span className="playback-var-unit">{item.unit}</span> : null}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 export default function PlaybackTwin() {
   const [form, setForm] = useState(DEFAULTS)
   const [changes, setChanges] = useState([])
@@ -344,7 +927,21 @@ export default function PlaybackTwin() {
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState('')
   const [cut, setCut] = useState({ t0: 0, t1: 600, head: 0 })
+  const [fredTarget, setFredTarget] = useState(() => { try { return localStorage.getItem(FRED_KEY) || '' } catch { return '' } })
+  const [fredOn, setFredOn] = useState(false)
+  const [fredMode, setFredMode] = useState('watch') // 'watch' | 'control'
+  const [actStatus, setActStatus] = useState(null)
+  const [saveAsk, setSaveAsk] = useState(null)
+  const [saveNote, setSaveNote] = useState('')
+  const [phaseNote, setPhaseNote] = useState(null)
+  const lastAsk = useRef('set') // request a {refused} refers to
+  const phaseWait = useRef(null)
+  const [faultQueue, setFaultQueue] = useState([])
+  const [faultNote, setFaultNote] = useState(null)
+  const [chartView, setChartView] = useState('twin')
+  const [dockOpen, setDockOpen] = useState(true)
   const r = useTwinCharts(data)
+  const viewTitle = CHART_VIEWS.find((item) => item.id === chartView)?.label || 'Physical Device'
   const num = (value) => (String(value).trim() === '' ? null : Number(value))
   const liveRef = useRef(null)
   const lastFeed = useRef(0.2)
@@ -420,18 +1017,16 @@ export default function PlaybackTwin() {
       if (Math.abs(current.head - nextHead) < 1e-6) return current
       return { ...current, head: nextHead }
     })
-  }, [data, r.idx])
+  }, [r.idx])
 
   const cursor = indexAt(gaugeSession.t, data ? (data.t[Math.min(r.idx, data.t.length - 1)] ?? cut.head) : cut.head)
-  const heat = useMemo(() => twinHeatSession(data), [data])
+  const heat = useMemo(() => twinHeatSession(data, 'real'), [data])
   const heatColor = useMemo(() => (heat ? heatScale(heat) : null), [heat])
+  const twinHeat = useMemo(() => twinHeatSession(data, 'twin'), [data])
+  const twinHeatColor = useMemo(() => (twinHeat ? heatScale(twinHeat) : null), [twinHeat])
   const lastT = data?.t?.length ? data.t[data.t.length - 1] : 0
   const following = running && Math.abs(cut.head - lastT) < 0.05
-  const fanSample = data ? seriesOf(data, ['fan_duty_pct', 'fan_pwm'])?.[cursor] : null
-  const fanDuty = !running && !data ? 0 : (following || !Number.isFinite(fanSample) ? Number(form.fan_pwm) : fanSample)
-  const fanLevel = Number.isFinite(fanDuty) ? Math.min(1, Math.max(0, fanDuty / 100)) : 0
-  const measuredC = data ? seriesOf(data, ['temperature_filtered_C', 'measured_temperature', 'hot_end_temperature_C', 'temperature_raw_C', 'temperature_raw'])?.[cursor] : null
-  const tempLevel = Number.isFinite(measuredC) ? Math.min(1, Math.max(0, (measuredC - AMBIENT_C) / (160 - AMBIENT_C))) : 0
+  const statusIdx = data?.t?.length ? (fredOn ? data.t.length - 1 : indexAt(data.t, cut.head)) : 0
 
   const onHeatRange = (next) => {
     if (!next) onCut({ start: tMin, end: tMax, head: Math.min(Math.max(cut.head, tMin), tMax) })
@@ -463,7 +1058,6 @@ export default function PlaybackTwin() {
     setDraft({ t: '', key: '', value: '', label: '' })
   }
 
-  // The cursor follows the newest row unless the operator moved it back.
   const flush = (tail) => {
     const run = liveRef.current
     if (!run || !run.store.t.length) return
@@ -517,9 +1111,21 @@ export default function PlaybackTwin() {
     setRunning(true)
   }
 
+  const askSave = (live) => {
+    if (!live || live.asked) return
+    live.asked = true
+    const snap = live.store?.t.length ? live.store.toData() : null
+    if (!snap) {
+      if (live.file) deleteRunFile(live.file).catch(() => {}) // no rows received
+      return
+    }
+    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.t.length, durationS: snap.duration, snap, stamp: new Date() })
+  }
+
   const clearTwin = () => {
     const run = liveRef.current
     if (run) {
+      askSave(run)
       run.cleared = true
       liveRef.current = null
       clearInterval(run.timer)
@@ -536,7 +1142,112 @@ export default function PlaybackTwin() {
     setCut({ t0: 0, t1: tEnd, head: 0 })
   }
 
+  const openLive = (id) => {
+    const live = { id, store: null, source: null, timer: null, pending: {}, started: performance.now() }
+    liveRef.current = live
+    nRef.current = 0
+    setData(null)
+    const source = liveEvents(id)
+    live.source = source
+    source.onmessage = (event) => {
+      const msg = JSON.parse(event.data)
+      if (live.cleared) return
+      if (msg.ok === false) { setError(msg.error); finish({ stopped: true }); return }
+      if (msg.ok === true) { live.store = liveStore({ ...msg, id: `live-${id}` }); return }
+      if (msg.row) { live.store?.push(msg); if (live.warned) { live.warned = false; setError('') } return }
+      if (msg.actuate_sent) { setActStatus({ ok: true, text: `Sent: ${actuateText(msg.actuate_sent)} · waiting for the FrED…` }); return }
+      if (msg.actuated) { setActStatus({ ok: true, applied: msg.actuated, text: `FrED applied: ${actuateText(msg.actuated)}` }); return }
+      if (msg.phase_ack) {
+        clearTimeout(phaseWait.current)
+        const what = `${PHASE_TEXT[msg.phase_ack] ?? msg.phase_ack}${msg.note ? ` (${msg.note})` : ''}`
+        setPhaseNote({ ok: true, text: msg.local ? `Marked in the twin: ${what}. The Pi does not record phases yet (old twin_link.py / data_retrieval.py there).` : `Marked on the FrED: ${what}` })
+        return
+      }
+      if (msg.faults) { setFaultQueue(msg.faults); return }
+      if (msg.fault_ack !== undefined) {
+        if (msg.fault_ack) setFaultNote({ ok: true, text: `The FrED is playing: ${FAULT_CATALOG.find(([id]) => id === msg.fault_ack)?.[2] ?? msg.fault_ack}` })
+        return
+      }
+      if (msg.refused) {
+        if (lastAsk.current === 'phase') { clearTimeout(phaseWait.current); setPhaseNote({ ok: false, text: `FrED refused: ${msg.refused}` }) }
+        else if (lastAsk.current === 'fault') setFaultNote({ ok: false, text: `FrED refused: ${msg.refused}` })
+        else setActStatus({ ok: false, text: `FrED refused: ${msg.refused}` })
+        return
+      }
+      if (msg.warning) { live.warned = true; setError(msg.warning); return }
+      if (msg.end) { finish(msg); askSave(live); return }
+      if (msg.exit !== undefined && liveRef.current === live) { if (msg.exit) setError(msg.stderr || `twin exited with code ${msg.exit}`); finish({ stopped: true }); askSave(live) }
+    }
+    source.onerror = () => { if (liveRef.current === live) { setError('lost the connection to the live twin'); finish({ stopped: true }); askSave(live) } }
+    live.timer = setInterval(() => { if (live.store) flush() }, FLUSH_MS)
+    return live
+  }
+
+  const connectFred = async () => {
+    if (liveRef.current) clearTwin()
+    const request = fredRequest(fredTarget)
+    if (!request.host && !request.replay) { setError('Type the IP of the FrED (Raspberry Pi) or the path of a session CSV'); return }
+    try { localStorage.setItem(FRED_KEY, fredTarget.trim()) } catch { /* storage unavailable */ }
+    setError('')
+    setRunning(true)
+    setFredOn(true)
+    setFredMode('watch')
+    setActStatus(null)
+    setPhaseNote(null)
+    setFaultQueue([])
+    setFaultNote(null)
+    try {
+      const { id, file } = await startFred(request)
+      openLive(id).file = file
+    } catch (e) {
+      setError(e.message)
+      setRunning(false)
+      setFredOn(false)
+    }
+  }
+
+  const disconnectFred = () => {
+    const run = liveRef.current
+    if (run) liveCommand(run.id, { cmd: 'stop' }).catch(() => {})
+    finish({ stopped: true })
+    askSave(run)
+    setFredOn(false)
+    setFredMode('watch')
+  }
+
+  const sendActuate = (values) => {
+    const run = liveRef.current
+    if (!run) { setActStatus({ ok: false, text: 'Not connected to the FrED' }); return }
+    lastAsk.current = 'set'
+    setActStatus({ ok: true, text: `Sending: ${actuateText(values)}…` })
+    actuateFred(run.id, values).catch((e) => setActStatus({ ok: false, text: e.message }))
+  }
+
+  const sendPhase = (phase, note) => {
+    const run = liveRef.current
+    if (!run) { setPhaseNote({ ok: false, text: 'Not connected to the FrED' }); return }
+    lastAsk.current = 'phase'
+    setPhaseNote({ ok: true, text: `Marking ${PHASE_TEXT[phase] ?? phase}…` })
+    clearTimeout(phaseWait.current)
+    phaseWait.current = setTimeout(() => setPhaseNote({ ok: false, text: 'The FrED did not answer in 5 s. Copy the new twin_link.py, twin_control.py and data_retrieval.py to the Pi and restart run_fred.sh.' }), 5000)
+    fredPhase(run.id, phase, note).catch((e) => { clearTimeout(phaseWait.current); setPhaseNote({ ok: false, text: e.message }) })
+  }
+
+  const sendFault = (kind, targets) => {
+    const run = liveRef.current
+    if (!run) { setFaultNote({ ok: false, text: 'Not connected' }); return }
+    lastAsk.current = 'fault'
+    setFaultNote(null)
+    fredFault(run.id, kind, targets).catch((e) => setFaultNote({ ok: false, text: e.message }))
+  }
+
+  const endFault = (faultId) => {
+    const run = liveRef.current
+    if (run) cancelFault(run.id, faultId).catch((e) => setFaultNote({ ok: false, text: e.message }))
+  }
+
   const run = async () => {
+    if (fredOn) { disconnectFred(); return }
     if (running) { pause(); return }
     if (liveRef.current) { resume(); return }
     setRunning(true)
@@ -551,24 +1262,7 @@ export default function PlaybackTwin() {
         speed: 1, schedule: [{ t: 0, set: { ...initial, label: 'start' } }, ...changes],
       }
       const { id } = await startLive(request)
-      const live = { id, store: null, source: null, timer: null, pending: {}, started: performance.now() }
-      liveRef.current = live
-      nRef.current = 0
-      setData(null)
-      const source = liveEvents(id)
-      live.source = source
-      source.onmessage = (event) => {
-        const msg = JSON.parse(event.data)
-        if (live.cleared) return
-        if (msg.ok === false) { setError(msg.error); finish({ stopped: true }); return }
-        if (msg.ok === true) { live.store = liveStore({ ...msg, id: `live-${id}` }); return }
-        if (msg.row) { live.store?.push(msg); return }
-        if (msg.warning) { setError(msg.warning); return }
-        if (msg.end) { finish(msg); return }
-        if (msg.exit !== undefined && liveRef.current === live) { if (msg.exit) setError(msg.stderr || `twin exited with code ${msg.exit}`); finish({ stopped: true }) }
-      }
-      source.onerror = () => { if (liveRef.current === live) { setError('lost the connection to the live twin'); finish({ stopped: true }) } }
-      live.timer = setInterval(() => { if (live.store) flush() }, FLUSH_MS)
+      openLive(id)
     } catch (e) {
       setError(e.message)
       setRunning(false)
@@ -577,43 +1271,141 @@ export default function PlaybackTwin() {
 
   return (
     <div className="playback-twin with-gauge">
+      <div className="playback-twin-stage">
       <div className="playback-twin-body">
       <DiameterGauge
         session={gaugeSession}
         cursor={cursor}
-        heat={tempLevel}
+        traces={diameterTraces(data?.series)}
         onSeek={(time) => onCut({ start: cut.t0, end: cut.t1, head: time })}
       />
       <div className="playback-twin-main">
-        <div
-          className={`fan-halo${fanLevel > 0 ? ' on' : ''}`}
-          style={{ '--fan': fanLevel }}
-          aria-hidden="true"
+        <TwinCharts
+          r={r}
+          view={chartView}
+          onView={setChartView}
+          viewRange={[cut.t0, cut.t1]}
+          heatPlot={heat && heatColor ? (
+            <TemperatureHeatmap
+              session={heat}
+              range={{ t0: cut.t0, t1: cut.t1 }}
+              mark={cut.head}
+              reveal={following}
+              live
+              scale={heatColor}
+              onSeek={(time) => onCut({ start: cut.t0, end: cut.t1, head: time })}
+              onRangeChange={onHeatRange}
+            />
+          ) : null}
+          twinHeatPlot={twinHeat && twinHeatColor ? (
+            <TemperatureHeatmap
+              session={twinHeat}
+              range={{ t0: cut.t0, t1: cut.t1 }}
+              mark={cut.head}
+              reveal={following}
+              live
+              scale={twinHeatColor}
+              onSeek={(time) => onCut({ start: cut.t0, end: cut.t1, head: time })}
+              onRangeChange={onHeatRange}
+            />
+          ) : null}
         />
-        {data ? (
-          <TwinCharts
-            r={r}
-            viewRange={[cut.t0, cut.t1]}
-            skipTitles={heat ? ['Temperature'] : []}
-            lead={heat && heatColor ? (
-              <div className="playback-twin-heat">
-                <TemperatureHeatmap
-                  session={heat}
-                  range={{ t0: cut.t0, t1: cut.t1 }}
-                  mark={cut.head}
-                  reveal={following}
-                  live
-                  scale={heatColor}
-                  onSeek={(time) => onCut({ start: cut.t0, end: cut.t1, head: time })}
-                  onRangeChange={onHeatRange}
-                />
-              </div>
-            ) : null}
-          />
-        ) : <ChartSlots />}
+      </div>
+      </div>
+      <footer className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`}>
+        <RangeCutter
+          min={tMin}
+          max={tMax}
+          start={cut.t0}
+          end={cut.t1}
+          head={cut.head}
+          onChange={onCut}
+          open={dockOpen}
+          onToggle={() => setDockOpen((value) => !value)}
+          actions={(
+            <div className="playback-dock-actions">
+              <button type="button" className="playback-pill playback-play" onClick={run} aria-pressed={running}>
+                {running ? (
+                  <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.8 1.8h6.4v6.4H1.8z" /></svg>
+                ) : (
+                  <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.1 1.15v7.7L8.7 5z" /></svg>
+                )}
+                {fredOn ? 'Disconnect' : (running ? 'Stop' : 'Run twin')}
+              </button>
+              <button type="button" className="playback-pill" onClick={wholeSession}>Whole session</button>
+              {!running && (data || paused) && (
+                <button type="button" className="playback-pill" onClick={clearTwin}>Clear twin</button>
+              )}
+            </div>
+          )}
+        />
+      </footer>
+      <TwinReadout data={data} idx={statusIdx} />
       </div>
       <aside className="playback-twin-setup gui-form">
           {error && <p className="refresh-error playback-twin-error">{error}</p>}
+          {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
+          <section className="gui-block">
+            <div className="gui-head diameter-line">
+              <span className="gui-toggle">{viewTitle}</span>
+              {fredOn && (
+                <span className="fred-mode" role="group" aria-label="Watch or control the FrED">
+                  {[['watch', 'Watch'], ['control', 'Control']].map(([id, name]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`playback-pill${fredMode === id ? ' active' : ''}`}
+                      aria-pressed={fredMode === id}
+                      title={id === 'watch' ? 'Only see the machine and its twin' : 'Also send setpoints to the physical device'}
+                      onClick={() => { setFredMode(id); setActStatus(null) }}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </span>
+              )}
+              <button
+                type="button"
+                className={`playback-pill${fredOn ? ' active' : ''}`}
+                aria-pressed={fredOn}
+                disabled={!fredOn && running}
+                onClick={fredOn ? disconnectFred : connectFred}
+              >
+                {fredOn ? 'Disconnect' : 'Connect'}
+              </button>
+            </div>
+            {!fredOn && (
+              <div className="gui-row">
+                <Num
+                  label="Pi IP or session CSV"
+                  value={fredTarget}
+                  onChange={setFredTarget}
+                  width="17rem"
+                  title="IP of the Raspberry Pi running fred-device-mod (port 5555), or the path of a session_<stamp>.csv to play it as if live"
+                />
+              </div>
+            )}
+          </section>
+          {fredOn && chartView === 'failure' && (
+            <FailurePanel
+              queue={faultQueue}
+              note={faultNote}
+              canPhysical={fredMode === 'control' && !fredRequest(fredTarget).replay}
+              physicalWhy={fredRequest(fredTarget).replay ? 'Only with the real FrED, not a replayed CSV' : 'Switch to Control to inject failures in the real FrED'}
+              now={data?.t?.length ? data.t[data.t.length - 1] : 0}
+              onSend={sendFault}
+              onCancel={endFault}
+            />
+          )}
+          {!fredOn && chartView === 'failure' && (
+            <section className="gui-block"><p className="gui-label">Connect to the FrED (or play a session CSV) to send failures.</p></section>
+          )}
+          {fredOn && <FiberPhase data={data} canLabel note={phaseNote} onPhase={sendPhase} />}
+          {fredOn && fredMode === 'control' && chartView !== 'failure' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
+          {fredOn ? (
+            <FredControls data={data} idx={statusIdx} target={fredTarget} view={chartView === 'failure' ? 'compare' : chartView} />
+          ) : (
+            <>
           <div className="twin-dials">
             <Knob label="Temperature" unit="°C" min={0} max={160} value={form.temperature_setpoint} onChange={set('temperature_setpoint')} />
             <Knob
@@ -690,34 +1482,10 @@ export default function PlaybackTwin() {
               </div>
             ))}
           </Block>
-      </aside>
-      </div>
-      <footer className="playback-dock playback-twin-dock">
-        <RangeCutter
-          min={tMin}
-          max={tMax}
-          start={cut.t0}
-          end={cut.t1}
-          head={cut.head}
-          onChange={onCut}
-          actions={(
-            <div className="playback-dock-actions">
-              <button type="button" className="playback-pill playback-play" onClick={run} aria-pressed={running}>
-                {running ? (
-                  <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.8 1.8h6.4v6.4H1.8z" /></svg>
-                ) : (
-                  <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.1 1.15v7.7L8.7 5z" /></svg>
-                )}
-                {running ? 'Stop' : 'Run twin'}
-              </button>
-              <button type="button" className="playback-pill" onClick={wholeSession}>Whole session</button>
-              {!running && (data || paused) && (
-                <button type="button" className="playback-pill" onClick={clearTwin}>Clear twin</button>
-              )}
-            </div>
+            </>
           )}
-        />
-      </footer>
+      </aside>
+      {saveAsk && <SaveRunDialog key={saveAsk.stamp.getTime()} ask={saveAsk} onClose={(message) => { setSaveAsk(null); setSaveNote(message || '') }} />}
     </div>
   )
 }

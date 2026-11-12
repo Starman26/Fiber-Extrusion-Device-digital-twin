@@ -1,14 +1,11 @@
-"""Editable physics of the FrED digital twin. This file is the source of truth.
+"""Editable physics of the FrED digital twin (source of truth).
 
-Edit it here. The app only displays it (Equations view); it never writes this file.
-Equations are Python expressions over the block symbols; "rate" equations are integrated (target += expr * dt);
-"delay" equations hold the value of expr from `delay` seconds ago (target is a state that gives the initial value).
-Symbols map Python names to the LaTeX shown in the app and copied for the paper.
+Equations are Python expressions over block symbols. rate: target += expr * dt. delay: expr from `delay` s ago.
+symbols maps Python names to LaTeX.
 
-Levels: heater and DC motor are level 1, identified on the MIT FrED of Work Station 8 (2026-10-05, see
-validation/data/exp1_thermal_fit.json and exp2b_motor_fit.json). The rest is level 0.
-Sources: "identified <exp>" measured on the machine, "firmware" from the device code, "measured" by hand,
-"estimated" derived from firmware constants, "assumed" placeholder to be measured.
+Heater and DC motor: level 1, Work Station 8 MIT FrED (2026-10-05, validation/data/exp1_thermal_fit.json,
+exp2b_motor_fit.json). Spinline: level 1, IG-028 run 2026-10-22. Rest: level 0.
+Sources: "identified <exp>", "firmware", "measured" (by hand), "estimated" (from firmware constants), "assumed".
 """
 
 
@@ -51,7 +48,7 @@ BLOCKS = [
         "state": {},
         "equations": [
             eq("melt_efficiency", "clip((hot_end_temperature - T_melt) / (T_ok - T_melt), 0, 1)"),
-            # k_Q: provisional flow factor from the IG-028 run of 2026-10-22 (one operating point); see Nozzle in components
+            # k_Q: provisional, one operating point (IG-028 run 2026-10-22)
             eq("flow_rate", "pi / 4 * D_r**2 * feed_speed * melt_efficiency * (1 - clog) * k_Q"),
         ],
     },
@@ -85,19 +82,19 @@ BLOCKS = [
         "title": "DC motor",
         "inputs": ["motor_pwm"],
         "outputs": ["rpm"],
-        "symbols": {"motor_pwm": "u_m", "rpm": "n", "friction": "f", "rpm_ss": "n_{ss}", "rpm0": "n_0", "u_min": "u_{min}", "u_width": "u_{w}"},
+        "symbols": {"motor_pwm": "u_m", "rpm": "n", "friction": "f", "drive_gain": "g_d", "rpm_ss": "n_{ss}", "rpm0": "n_0", "u_min": "u_{min}", "u_width": "u_{w}"},
         "params": {
-            "K": p(0.468, "rpm per % duty", "identified exp2b 2026-10-05"),
-            "rpm0": p(13.2, "rpm", "identified exp2b 2026-10-05"),
+            "K": p(0.410, "rpm per % duty", "identified with fiber, run 2026-11-09 (exp2b was 0.468)"),
+            "rpm0": p(18.9, "rpm", "identified with fiber, run 2026-11-09 (exp2b was 13.2)"),
             "u_min": p(15, "%", "identified exp2b 2026-10-05"),
             "u_width": p(1, "%", "assumed"),
             "tau": p(0.4, "s", "identified exp2b 2026-10-05"),
         },
-        "health": {"friction": 1},
-        "health_range": {"friction": [1, None]},
+        "health": {"friction": 1, "drive_gain": 1},
+        "health_range": {"friction": [1, None], "drive_gain": [0, 1]},
         "state": {"rpm": "0"},
         "equations": [
-            eq("rpm_ss", "(K * motor_pwm + rpm0) * clip((motor_pwm - u_min) / u_width, 0, 1) / friction"),
+            eq("rpm_ss", "(K * drive_gain * motor_pwm + rpm0) * clip((drive_gain * motor_pwm - u_min) / u_width, 0, 1) / friction"),
             eq("rpm", "(rpm_ss - rpm) / tau", kind="rate"),
         ],
     },
@@ -155,12 +152,9 @@ BLOCKS = [
                     "fiber_diameter": "d", "d_max": "d_{max}", "d_mass": "d_m", "d_target": "d^*", "c_T": "c_T", "c_fan": "c_{fan}",
                     "fan_ref": "u_{a,ref}", "tau_d": "\\tau_d", "drawing": "\\chi", "v_min": "v_{min}", "v_band": "v_{band}",
                     "tau_off": "\\tau_{off}"},
-        # Level 1, identified on the IG-028 run of 2026-10-22 22:06: mass conservation times 1 + c_T (T - T_ref) + c_fan (u_a - u_ref),
-        # with a first-order lag. The fan thins the fiber (-11.7 % from 0 to 100 %); the hot-end temperature barely matters.
-        # drawing (0..1) says whether the spool is pulling a fiber: with no take-up nothing is drawn past the sensors (the
-        # melt piles up at the nozzle, the IG reads empty), so the target is 0 instead of the d_max cap of mass conservation.
-        # Not drawing, the diameter falls with tau_off instead of tau_d, so a new fiber does not start from a stale value.
-        # k_sync is 1 in the model; twin/sync.py adapts it from the IG-028 to absorb the day-to-day level offset.
+        # Level 1, IG-028 run 2026-10-22 22:06: mass conservation times the draw factor, first-order lag.
+        # drawing (0..1) gates the target on take-up; not drawing, d decays with tau_off.
+        # k_sync: level correction adapted by twin/sync.py.
         "params": {"d_max": p(2, "mm", "assumed"), "c_T": p(0.0018, "1/degC", "identified"), "c_fan": p(-0.117, "-", "identified"),
                    "T_ref": p(97, "degC", "identified"), "fan_ref": p(0.3, "-", "identified"), "tau_d": p(25, "s", "identified"),
                    "v_min": p(2, "mm/s", "assumed"), "v_band": p(2, "mm/s", "assumed"), "tau_off": p(2, "s", "assumed"),

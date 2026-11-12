@@ -1,4 +1,4 @@
-"""Verification checks: hand calculations, conservation laws, determinism and physical direction of each effect."""
+"""Twin verification: hand calculations, conservation laws, determinism, effect directions, limits."""
 import math
 import os
 import sys

@@ -6,8 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const guiDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
-// A short path outside the project. Windows otherwise locks or rejects the rename
-// while unpacking Electron inside this long workspace path.
+// Short path: Windows fails the rename when unpacking Electron under the long workspace path
 const out = path.join(os.tmpdir(), 'DigitalTwinModeler-build')
 
 const run = (command) => {

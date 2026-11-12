@@ -8,10 +8,9 @@ from twin.expressions import evaluate, symbols, ExpressionError
 class ExpressionBlock(Block):
     """definition: {id, inputs, outputs, params, health, health_range, state, equations}.
 
-    Each equation is {"target": name, "kind": "value" | "rate" | "delay", "expr": MathJSON}.
-    "value" assigns target = expr; "rate" integrates target += expr * dt (target must be a state);
-    "delay" sets target = expr evaluated `delay` seconds ago (target must be a state, which gives the initial value;
-    "delay" is a number or the name of a parameter). The delay is rounded to whole steps of dt.
+    Equation: {"target", "kind", "expr" (MathJSON)}.
+    value: target = expr. rate: target += expr * dt. delay: target = expr from `delay` s ago
+    (number or param name, rounded to steps of dt). rate and delay targets must be states.
     """
 
     def __init__(self, definition: dict, **overrides):

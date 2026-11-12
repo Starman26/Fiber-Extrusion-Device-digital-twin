@@ -1,19 +1,14 @@
-"""Expanded data logger for the MIT FrED device. Drop this file next to main.py and start the device with
+"""Data logger for the MIT FrED. Place next to main.py and run instead of it:
 
     python3 data_retrieval.py
 
-instead of main.py. It runs the original application unchanged (same GUI, same control loops, same "Download CSV")
-and, in parallel, writes one wide CSV row every SAMPLE_PERIOD seconds with everything the GUI holds in memory:
-mode flags, a label (the experiment step in progress, set by experiment_runner.py), every setpoint and gain, open-loop PWM values, camera filter settings, calibration and the latest
-measurement of each loop. Files go to ./retrieval/ next to this script: session_<date>_<time>.csv and .meta.json.
-With the IG sensor: ig_stream_<stamp>.csv. With frame_logger.py: frames_<stamp>/ (raw + binary PNG of the measured
-camera frames) and frames_<stamp>.csv (their index); the frame_id column of the session CSV links rows to images.
+Runs the original GUI and logs one row every SAMPLE_PERIOD s (modes, label, setpoints, gains, camera settings,
+latest measurements) to retrieval/session_<stamp>.csv + .meta.json.
 
-Nothing in the original files is modified. Three runtime patches are applied in memory only:
-  - Database.spooler_rpm is created, so the DC motor open loop does not crash when it logs (missing in database.py).
-  - Database.generate_csv is wrapped to write an "event" row with the file name the user typed, to link both files.
-  - Spooler.dc_motor_open_loop_control is replaced by a copy that measures rpm with the same sign convention as the
-    closed loop (the original clamps the negative value to 0, so open-loop rpm were always logged as 0).
+In-memory patches:
+  - Database.spooler_rpm (missing in database.py, open loop crashes without it)
+  - Database.generate_csv logs a download_csv event
+  - Spooler.dc_motor_open_loop_control logs |rpm| (original clamps to 0)
 """
 import csv
 import json
@@ -24,22 +19,22 @@ import time
 from datetime import datetime
 
 try:
-    import ig_sensor  # Keyence IG-028 through the Teensy (USB serial); optional
-except Exception as exc:  # the device keeps working without it
+    import ig_sensor  # optional
+except Exception as exc:
     ig_sensor = None
     print("[data_retrieval] IG sensor module unavailable: %s" % exc)
 
 try:
-    import frame_logger  # camera frames (raw + binary PNG) saved with the session; optional
+    import frame_logger  # optional
 except Exception as exc:
     frame_logger = None
     print("[data_retrieval] frame logger unavailable: %s" % exc)
 
 SAMPLE_PERIOD = 0.1
-IG_WINDOW_S = 0.6  # camera sample period: the sensor mean in each row covers the last IG_WINDOW_S seconds
-HEARTBEAT_ROWS = 20  # one status line on the console every 20 rows = 2 s
+IG_WINDOW_S = 0.6  # s, about one camera sample period
+HEARTBEAT_ROWS = 20  # status line every 2 s
 _HERE = os.path.dirname(os.path.abspath(__file__))
-# on the Pi everything sits next to main.py; in the repo the comparison script lives in apps/scripts
+# next to main.py on the Pi, apps/scripts in the repo
 COMPARE_SCRIPT = next((p for p in (os.path.join(_HERE, "compare_camera_ig.py"),
                                    os.path.join(os.path.dirname(_HERE), "scripts", "compare_camera_ig.py"))
                        if os.path.exists(p)), os.path.join(_HERE, "compare_camera_ig.py"))
@@ -80,7 +75,7 @@ DB_LATEST = [
     ("spooler_loop_dt_s", "spooler_delta_time"), ("spooler_loop_time_s", "spooler_timestamps"),
 ]
 
-# sample counters: how many entries each loop has logged so far (a row is "new" when the counter changes)
+# (column, Database list) -> length
 DB_COUNTS = [("n_temperature", "temperature_readings"), ("n_diameter", "diameter_readings"),
              ("n_spooler", "spooler_readings"), ("n_spooler_open_loop", "spooler_rpm"), ("n_fan", "fan_duty_cycle")]
 
@@ -108,7 +103,7 @@ def _call(obj, attr, method):
 
 
 class Recorder:
-    """Samples gui + database at a fixed period and appends rows to a CSV. Never raises into the application."""
+    """Samples gui + Database every period and appends rows to the session CSV."""
 
     def __init__(self, gui, database, out_dir=OUT_DIR, period=SAMPLE_PERIOD):
         self.gui, self.database, self.period = gui, database, period
@@ -116,8 +111,8 @@ class Recorder:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.stamp = stamp
         self.out_dir = out_dir
-        self.ig = None  # set by main() when the IG sensor is available
-        self.frames = None  # set by start_frame_logger() when frames are saved
+        self.ig = None
+        self.frames = None
         self.path = os.path.join(out_dir, "session_%s.csv" % stamp)
         self.meta_path = os.path.join(out_dir, "session_%s.meta.json" % stamp)
         self.t0 = time.time()
@@ -176,7 +171,7 @@ class Recorder:
         return r
 
     def status_line(self):
-        """One console line every HEARTBEAT_ROWS rows: sensor, camera, temperature and spooler, to see at a glance that all runs."""
+        """Console status: IG, camera, temperature, spooler."""
         r = getattr(self, "last_row", None) or {}
 
         def f(key, fmt):
@@ -226,7 +221,7 @@ class Recorder:
                     self.rows += 1
                     if self.rows % HEARTBEAT_ROWS == 0:
                         print(self.status_line())
-                except Exception as exc:  # keep the device running whatever happens here
+                except Exception as exc:
                     print("[data_retrieval] row skipped: %s" % exc)
                 next_tick += self.period
                 delay = next_tick - time.time()
@@ -248,7 +243,7 @@ class Recorder:
 
 
 def patch_database(database, recorder):
-    """In-memory fixes: the missing spooler_rpm list and an event when the user downloads the GUI CSV."""
+    """Adds Database.spooler_rpm and logs an event on GUI CSV download."""
     if not hasattr(database, "spooler_rpm"):
         database.spooler_rpm = []
     original = database.generate_csv
@@ -261,7 +256,7 @@ def patch_database(database, recorder):
 
 
 def patch_spooler_open_loop(spooler_cls, database):
-    """Same steps as spooler.py's dc_motor_open_loop_control, with |rpm| instead of a value clamped to 0-60."""
+    """spooler.py dc_motor_open_loop_control, logging |rpm| instead of clamping to 0-60."""
     def dc_motor_open_loop_control(self, current_time):
         if current_time - self.previous_time <= spooler_cls.SAMPLE_TIME:
             return
@@ -272,7 +267,7 @@ def patch_spooler_open_loop(spooler_cls, database):
             delta_position = current_position - self.previous_position
             current_rpm = abs((delta_position / spooler_cls.PULSES_PER_REVOLUTION) * (60.0 / delta_time))
             if delta_time > 5.0 or current_rpm > 200.0:
-                current_rpm = 0.0  # first sample after a pause: the count difference spans an unknown interval
+                current_rpm = 0.0  # first sample after a pause
             self.previous_position = current_position
             self.previous_time = current_time
             if not hasattr(self, "motor_pwm"):
@@ -289,7 +284,7 @@ def patch_spooler_open_loop(spooler_cls, database):
 
 
 def start_frame_logger(recorder, ig):
-    """Saves the measured camera frames next to the session (call before recorder.start() so the meta lists them)."""
+    """Starts frame_logger. Call before recorder.start() so the meta lists it."""
     if frame_logger is None or not frame_logger.enabled():
         return None
     from fiber_camera import FiberCamera
@@ -301,7 +296,7 @@ def start_frame_logger(recorder, ig):
 
 
 def wait_for_ig(ig, timeout=6.0):
-    """Give the Teensy a few seconds to start streaming and say plainly whether it does; the GUI starts either way."""
+    """Waits up to `timeout` s for the first IG sample and reports it."""
     t_end = time.time() + timeout
     while time.time() < t_end and ig.samples == 0:
         time.sleep(0.1)
@@ -316,7 +311,7 @@ def wait_for_ig(ig, timeout=6.0):
 
 
 def compare_after_run(recorder, ig):
-    """At the end of the run, align camera and IG with compare_camera_ig.py and print its summary (never fails the exit)."""
+    """Runs compare_camera_ig.py on the session and prints the summary."""
     if not os.path.exists(COMPARE_SCRIPT):
         return
     if os.environ.get("IG_NO_COMPARE") == "1" or ig.samples < 100:

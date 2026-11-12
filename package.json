@@ -2,6 +2,7 @@
   "name": "fiber-extrusion-device-digital-twin",
   "private": true,
   "scripts": {
-    "dev": "npm --prefix apps/gui run dev"
+    "dev": "npm --prefix apps/gui run dev",
+    "preview": "npm --prefix apps/gui run preview"
   }
 }

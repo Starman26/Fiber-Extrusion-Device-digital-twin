@@ -1,6 +1,5 @@
-// Diameter masks used by the gauge and the chart veil.
-// on target: within 0.05 mm of the setpoint. anomaly: isolated spike.
-// steps: drop from above 0.1 mm to about 0 (fiber broke or extrusion stopped).
+// Diameter masks. target: within 0.05 mm of setpoint. anomaly: isolated spike.
+// steps: drop from > 0.1 mm to ~0 (fiber broke or extrusion stopped).
 
 export const TARGET_TOL_MM = 0.05
 const STEP_FROM_MM = 0.1
@@ -144,7 +143,7 @@ function focusIntervals(t, mask, lead, tail, bridge) {
   return merged
 }
 
-// Time ranges to dim (everything outside the match), with a little context around steps and spikes.
+// Ranges to dim outside the mask, padded around steps and spikes.
 export function dimIntervals(t, mask, mode) {
   if (!t?.length || !mask) return []
   const lead = mode === 'steps' ? STEP_LEAD_S : mode === 'anomaly' ? 2 : 0

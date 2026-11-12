@@ -1,6 +1,4 @@
-"""The MATLAB port reproduces modelo_FrED.m. The oracle test needs validation/data/matlab_reference.csv, exported once
-from MATLAB with the snippet in apps/scripts/run_reference_model.py; it is skipped while the file is absent.
-"""
+"""fred_model vs modelo_FrED.m. Oracle test needs validation/data/matlab_reference.csv (apps/scripts/run_reference_model.py)."""
 import csv
 import math
 import os
@@ -13,7 +11,7 @@ ORACLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "matla
 
 
 def matlab_rates(x, u, T_tau, p=fred_model.PARAMS):
-    """Line-by-line transcription of modelo_FrED.m, kept independent of twin.physics."""
+    """modelo_FrED.m transcribed line by line, independent of twin.physics."""
     d, Tf, T, i, w = x
     um, uf, uh, ua = u
     mu = p["K_mu"] * math.exp(p["E_a"] / (p["R_g"] * Tf))

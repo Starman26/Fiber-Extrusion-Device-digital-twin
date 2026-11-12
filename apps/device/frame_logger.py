@@ -1,26 +1,15 @@
-"""Camera frames saved next to the session CSV, for data_retrieval.py and experiment_runner.py.
+"""Saves the measured camera frames next to the session CSV (data_retrieval.py, experiment_runner.py).
 
-Every FRAMES_PERIOD_S seconds, the frame that camera_feedback just MEASURED (the same one whose diameter goes into the
-Database and the session CSV) is saved as two PNGs plus one row in an index CSV:
+    retrieval/frames_<stamp>/<frame_id>_<epoch_ms>_raw.png      BGR frame as captured
+    retrieval/frames_<stamp>/<frame_id>_<epoch_ms>_binary.png   get_edges output, middle half rows
+    retrieval/frames_<stamp>.csv                                index: time, diameter, Hough lines, IG
 
-    retrieval/frames_<stamp>/000123_1761170769512_raw.png      camera frame as captured (BGR, full size, no crop)
-    retrieval/frames_<stamp>/000123_1761170769512_binary.png   output of get_edges (cropped to the middle half rows)
-    retrieval/frames_<stamp>.csv                               one row per saved frame: time, diameter, lines, IG
+Patches FiberCamera.camera_feedback in memory. PNGs are written in a separate thread.
 
-The number is frame_id (zero padded, so files sort in time order) and the capture time in epoch milliseconds. The
-session CSV gets a frame_id column (last frame saved), so every row can be joined to its image.
-
-How it hooks in: FiberCamera.camera_feedback is replaced in memory by a copy with the same steps (fiber_camera.py is not
-modified). The copy keeps the raw frame, the binary image and the Hough lines and hands them to a writer thread, so PNG
-encoding never slows the control loop. If the queue is full the frame is skipped, never the measurement.
-
-Frames are only saved while "Start Camera Feed" is on (that is when camera_feedback runs and diameters are logged).
-
-Options through the environment:
-    FRAMES_DISABLE=1         do not save frames
-    FRAMES_PERIOD_S=1.0      seconds between saved frames (a 640x480 raw PNG is ~0.3-0.6 MB: ~1-2 GB per hour at 1 s;
-                             0 = every measured frame, several GB per 10 min)
-    FRAMES_MIN_FREE_MB=1000  stop saving when the disk has less free space than this
+Env:
+    FRAMES_DISABLE=1
+    FRAMES_PERIOD_S=1.0      s between frames, 0 = all (~0.3-0.6 MB per raw PNG)
+    FRAMES_MIN_FREE_MB=1000  stop below this free disk space
 """
 import csv
 import os
@@ -35,7 +24,7 @@ import numpy as np
 
 PERIOD_S = float(os.environ.get("FRAMES_PERIOD_S", "1.0"))
 MIN_FREE_MB = float(os.environ.get("FRAMES_MIN_FREE_MB", "1000"))
-IG_WINDOW_S = 0.6   # same window as data_retrieval.IG_WINDOW_S
+IG_WINDOW_S = 0.6   # matches data_retrieval.IG_WINDOW_S
 QUEUE_SIZE = 8
 
 INDEX_COLUMNS = ["frame_id", "t_epoch", "t_s", "hw_time_s", "raw_png", "binary_png",
@@ -49,7 +38,7 @@ def enabled():
 
 
 class FrameLogger:
-    """Rate-limits, queues and writes frames. Never raises into the camera loop."""
+    """Rate-limits, queues and writes frames."""
 
     def __init__(self, stamp, out_dir, t0=None, period=PERIOD_S, ig=None):
         self.stamp, self.out_dir, self.period, self.ig = stamp, out_dir, period, ig
@@ -58,7 +47,7 @@ class FrameLogger:
         self.index_path = os.path.join(out_dir, "frames_%s.csv" % stamp)
         self.queue = queue.Queue(maxsize=QUEUE_SIZE)
         self.next_id = 0
-        self.last_id = ""          # last frame written, read by the session CSV
+        self.last_id = ""          # session CSV frame_id
         self.saved = 0
         self.dropped = 0
         self.last_offer = 0.0
@@ -70,7 +59,7 @@ class FrameLogger:
         return {"dir": os.path.basename(self.dir), "index_csv": os.path.basename(self.index_path),
                 "period_s": self.period, "raw": "BGR as captured, full frame", "binary": "get_edges output, rows crop_row_start:crop_row_end"}
 
-    # ---- called from the camera loop (hardware thread) --------------------------------------------------------------
+    # camera thread
     def offer(self, t_capture, hw_time, raw_bgr, binary, lines, diameter_mm, coefficient, camera):
         if not self.running or self.disk_full or t_capture - self.last_offer < self.period:
             return
@@ -104,7 +93,7 @@ class FrameLogger:
             pass
         return out
 
-    # ---- writer thread ------------------------------------------------------------------------------------------------
+    # writer thread
     def _write(self, writer, fh, item):
         free_mb = shutil.disk_usage(self.dir).free / 1e6
         if free_mb < MIN_FREE_MB:
@@ -168,7 +157,7 @@ class FrameLogger:
 
 
 def patch_fiber_camera(fiber_camera_cls, frame_logger):
-    """Same steps as fiber_camera.py's camera_feedback, plus frame_logger.offer() with the frame that was measured."""
+    """Replaces camera_feedback with a copy that also calls frame_logger.offer()."""
     database = sys.modules[fiber_camera_cls.__module__].Database
 
     def camera_feedback(self, current_time):

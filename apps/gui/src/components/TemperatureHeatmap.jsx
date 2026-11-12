@@ -1,5 +1,4 @@
-// Temperature heatmap: time on x, °C on y. White band = raw spread per slice,
-// dashed line = setpoint, bottom strip = heater duty.
+// White band: raw spread per slice. Dashed: setpoint. Bottom strip: heater duty.
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 const STOPS = [
@@ -10,7 +9,7 @@ const STOPS = [
   [0.8, [226, 112, 62]],
   [1, [155, 34, 38]],
 ]
-// Anything at or above 100 °C is drawn red.
+// >= 100 °C is red
 const COLOR_RED_C = 100
 const TIME_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
 const FONT = '11px "Segoe UI", system-ui, sans-serif'
@@ -174,7 +173,7 @@ function buildBins(session, t0, t1, cols) {
   return bins
 }
 
-// Short runs have fewer samples than pixel columns: carry each sample forward so the field stays solid.
+// Forward-fill empty bins (fewer samples than pixels)
 function fillGaps(bins) {
   let prev = -1
   for (let i = 0; i < bins.length; i++) {

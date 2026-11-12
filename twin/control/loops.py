@@ -31,8 +31,7 @@ class MotorLoop:
 class DiameterLoop:
     """Kp 30, Ki 0, Kd 10, Ts 2 s, target rpm = 30 + correction in [1, 60]; runs only when enabled.
 
-    sign=+1 reproduces the firmware (error = setpoint - measured). Physically, a thicker fiber requires
-    a faster spool, which corresponds to sign=-1. The firmware sign is under review with the lab.
+    sign=+1 is the firmware (error = setpoint - measured). A thicker fiber needs a faster spool: sign=-1.
     """
 
     def __init__(self, setpoint=SETPOINTS["diameter"], base_rpm=30.0, sign=1.0):

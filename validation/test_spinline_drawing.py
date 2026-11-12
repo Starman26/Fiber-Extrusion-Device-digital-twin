@@ -1,5 +1,4 @@
-"""The fiber exists only while the spool pulls it: starting the extrusion before the spool must not make the twin's
-diameter climb towards the d_max cap (it reached 1.4-2 mm in the Digital Twin view before the drawing gate)."""
+"""No fiber without take-up; spool/feed start order does not change the result."""
 import pytest
 
 from twin import FrEDTwin
@@ -34,7 +33,7 @@ def test_extrusion_without_spool_gives_no_fiber(physics):
 def test_start_order_does_not_matter(physics):
     spool_first = run([(0, GUI_START), (5, HEAT), (300, SPOOL), (330, {"feed_rpm": 0.2})], physics)
     feed_first = run([(0, GUI_START), (5, HEAT), (300, {"feed_rpm": 0.2}), (340, SPOOL)], physics)
-    # no overshoot above the steady diameter when the spool starts late, and the same final value either way
+    # no overshoot when the spool starts late, same final value
     steady = spool_first["fiber_diameter"].iloc[-1]
     assert feed_first["fiber_diameter"].max() < 1.1 * steady
     assert feed_first["fiber_diameter"].iloc[-1] == pytest.approx(steady, rel=0.02)

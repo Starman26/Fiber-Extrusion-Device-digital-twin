@@ -3,7 +3,7 @@ from twin.physics import flow
 
 
 class FeedStepper(Block):
-    """Open-loop stepper that pushes the rod. advance_per_rev 30.9 mm/rev estimated from the MIT GUI formula in spooler.py (25/28 * 11 * pi); measure."""
+    """Open-loop rod feed stepper. advance_per_rev 30.9 mm/rev estimated from spooler.py (25/28 * 11 * pi), measure."""
     INPUTS = ("feed_rpm",)
     OUTPUTS = ("feed_speed",)
     HEALTH_RANGE = {"step_loss": (0.0, 1.0)}

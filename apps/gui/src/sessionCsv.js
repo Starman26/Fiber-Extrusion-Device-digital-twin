@@ -1,5 +1,4 @@
-// Parser for the wide session CSV written by data_retrieval.py (one row every ~0.1 s).
-// Temperature columns are required; the rest are optional.
+// Session CSV from data_retrieval.py, ~0.1 s per row. Only temperature columns are required.
 
 const ALIASES = {
   t: ['t_s', 'time_s'],
@@ -10,7 +9,7 @@ const ALIASES = {
   diameter: ['diameter_mm'],
   diameterSet: ['diameter_setpoint_logged_mm'],
   diameterTarget: ['target_diameter_mm'],
-  // Keyence IG-028, mean over the last 0.6 s.
+  // Keyence IG-028, 0.6 s mean
   diameterIg: ['ig_mm_mean_window'],
   spooler: ['spooler_rpm'],
   spoolerSet: ['spooler_setpoint_rpm'],
@@ -22,7 +21,17 @@ const ALIASES = {
   fanCmd: ['fan_duty_pct', 'fan_duty'],
 }
 
-// Values shown in the bottom shelf at the cursor.
+// Twin columns (runs saved from the Digital Twin tab)
+const TWIN = {
+  temperature: ['temperature_filtered_C_twin'],
+  heaterDuty: ['heater_duty_pct_twin'],
+  spooler: ['spooler_rpm_twin'],
+  spoolerDuty: ['spooler_duty_pct_twin'],
+  diameter: ['fiber_diameter_mm_twin'],
+  diameterSync: ['fiber_diameter_mm_sync'],
+  residual: ['residual_mm'],
+}
+
 const READOUT = [
   ['temperature_kp', 'temperature Kp', '', 'gain'],
   ['temperature_ki', 'temperature Ki', '', 'gain'],
@@ -114,6 +123,20 @@ function asValue(cell, kind) {
   return Number.isFinite(n) ? n : null
 }
 
+// Contiguous rows with the same "fault" value form one window.
+function faultWindows(t, names) {
+  const out = []
+  let open = null
+  for (let i = 0; i < t.length; i++) {
+    const kind = names[i]
+    if (open && kind !== open.kind) { out.push(open); open = null }
+    if (kind && !open) open = { kind, t0: t[i], t1: t[i] }
+    if (open) open.t1 = t[i]
+  }
+  if (open) out.push(open)
+  return out
+}
+
 function holdValue(values) {
   let last = null
   for (let i = 0; i < values.length; i++) {
@@ -145,6 +168,10 @@ export function parseSessionCsv(text) {
   const iFan = column(header, ALIASES.fan)
   const iFanCmd = column(header, ALIASES.fanCmd)
   const readoutIndex = READOUT.map(([name]) => header.indexOf(name))
+  const twinIndex = Object.entries(TWIN).map(([key, names]) => [key, column(header, names)]).filter(([, i]) => i >= 0)
+  const twinValues = Object.fromEntries(twinIndex.map(([key]) => [key, []]))
+  const iFault = column(header, ['fault', 'fault_twin'])
+  const faultNames = []
   if (iT < 0 || iFiltered < 0) throw new Error('This CSV has no FrED temperature column (temperature_filtered_C).')
 
   const t = []
@@ -185,13 +212,21 @@ export function parseSessionCsv(text) {
     extruder.push(read(cells, iExtruder))
     fan.push(read(cells, iFan))
     fanCmd.push(read(cells, iFanCmd))
+    for (const [key, i] of twinIndex) twinValues[key].push(read(cells, i))
+    if (iFault >= 0) faultNames.push(String(cells[iFault] ?? '').trim())
     for (let c = 0; c < READOUT.length; c++) {
       readoutValues[c].push(readoutIndex[c] < 0 ? null : asValue(cells[readoutIndex[c]], READOUT[c][3]))
     }
     if (Number.isFinite(filteredV) || Number.isFinite(rawV)) nTemp++
   }
   if (t.length < 2 || !nTemp) throw new Error('This session has no temperature samples.')
+  // twin is null for plain device sessions
+  const twinFound = Object.entries(twinValues).filter(([, values]) => values.some(Number.isFinite))
+  const twin = twinFound.length ? Object.fromEntries(twinFound) : null
+  const faults = iFault >= 0 ? faultWindows(t, faultNames) : []
   return {
+    twin,
+    faults: faults.length ? faults : null,
     t, raw, filtered, setpoint, duty,
     diameter: hold(diameter),
     diameterSet,

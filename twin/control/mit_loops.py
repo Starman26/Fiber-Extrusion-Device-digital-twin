@@ -1,6 +1,6 @@
-"""The two control loops of the MIT FrED GUI (fred-device: controller.py, extruder.py, spooler.py), as they run on the
-Raspberry Pi of Work Station 8. Gains, setpoints and the spooler setpoint are run inputs; the GUI defaults are the
-defaults here. There is no diameter loop in that GUI (it is commented out), so the spooler tracks a constant rpm.
+"""MIT FrED GUI control loops (fred-device: controller.py, extruder.py, spooler.py), Work Station 8.
+
+Defaults are the GUI defaults. No diameter loop (commented out in the GUI): the spooler tracks a constant rpm.
 """
 
 SETPOINTS = {"temperature": 93.0, "diameter": 0.35, "rpm": 30.0, "feed_rpm": 0.2, "fan_pwm": 30.0}
@@ -10,9 +10,10 @@ MOTOR_CALIBRATION = {"slope": 2.5377984045767166, "intercept": -51.3043125387044
 
 
 class TemperaturePID:
-    """controller.py PID on the filtered temperature: derivative on measurement, no integral clamp, output 0-100 % duty,
-    loop period 0.1 s. first_dt reproduces the GUI's windup (its first sample uses the time since program start).
-    touch(t) is what the heater open loop does in extruder.py: it advances the shared clock without controlling."""
+    """controller.py PID: derivative on measurement, no integral clamp, 0-100 % duty, Ts 0.1 s.
+
+    first_dt: GUI windup (first sample uses the time since program start).
+    touch(t): advance the clock without control (heater open loop, extruder.py)."""
 
     def __init__(self, setpoint=SETPOINTS["temperature"], kp=None, ki=None, kd=None, Ts=0.1, first_dt=None):
         g = {**TEMPERATURE_GAINS, **{k: v for k, v in (("kp", kp), ("ki", ki), ("kd", kd)) if v is not None}}
@@ -43,9 +44,9 @@ class TemperaturePID:
 
 
 class SpoolerPID:
-    """spooler.py closed loop: PID on rpm with derivative on the error and integral clamped to +-100, output in rpm
-    mapped to duty % with the calibration line of calibration.yaml, clamped to 0-100. Loop period 0.1 s.
-    touch(t) is the open-loop function advancing the shared clock."""
+    """spooler.py PID on rpm: derivative on error, integral clamped to +-100, Ts 0.1 s.
+
+    Output rpm mapped to 0-100 % duty by the calibration.yaml line. touch(t): open loop, advance the clock."""
 
     def __init__(self, setpoint=SETPOINTS["rpm"], kp=None, ki=None, kd=None, Ts=0.1, calibration=None):
         g = {**MOTOR_GAINS, **{k: v for k, v in (("kp", kp), ("ki", ki), ("kd", kd)) if v is not None}}

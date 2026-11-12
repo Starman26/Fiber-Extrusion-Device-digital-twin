@@ -20,12 +20,21 @@ export default defineConfig({
       name: 'model-api',
       configureServer(server) {
         attachApi(server.middlewares, { root: ROOT, python })
+      },
+      // vite preview (built app in the browser) needs the same API to run the twin
+      configurePreviewServer(server) {
+        attachApi(server.middlewares, { root: ROOT, python })
       }
     }
   ],
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: 5199,
+    strictPort: true
+  },
+  preview: {
+    host: '127.0.0.1',
+    port: 4199,
     strictPort: true
   }
 })

@@ -17,6 +17,7 @@ export function ExperimentLibrary({ onOpen }) {
   const [rows, setRows] = useState(null)
   const [query, setQuery] = useState('')
   const [opening, setOpening] = useState('')
+  const [saving, setSaving] = useState('')
   const [message, setMessage] = useState('')
 
   useEffect(() => {
@@ -49,6 +50,26 @@ export function ExperimentLibrary({ onOpen }) {
     }
   }
 
+  const saveRow = async (row) => {
+    setSaving(row.id)
+    setMessage('')
+    try {
+      const text = await downloadExperiment(row.storage_path)
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = row.filename || `${row.name}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setSaving('')
+    }
+  }
+
   return (
     <div className="playback-library">
       <label className="playback-search">
@@ -68,19 +89,32 @@ export function ExperimentLibrary({ onOpen }) {
         {rows?.length === 0 && <p className="playback-library-status">No experiments yet.</p>}
         {rows?.length > 0 && shown.length === 0 && <p className="playback-library-status">No matches.</p>}
         {shown.map((row) => (
-          <button
-            key={row.id}
-            type="button"
-            className="playback-library-item"
-            disabled={opening === row.id}
-            onClick={() => openRow(row)}
-          >
-            <span className="playback-library-name">{row.name}</span>
-            <span className="playback-library-meta">
-              {[formatWhen(row.created_at), formatSpan(row.duration_s), row.filename].filter(Boolean).join(' · ')}
-            </span>
-            {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
-          </button>
+          <div key={row.id} className="playback-library-row">
+            <button
+              type="button"
+              className="playback-library-item"
+              disabled={opening === row.id}
+              onClick={() => openRow(row)}
+            >
+              <span className="playback-library-name">{row.name}</span>
+              <span className="playback-library-meta">
+                {[formatWhen(row.created_at), formatSpan(row.duration_s), row.filename].filter(Boolean).join(' · ')}
+              </span>
+              {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+            </button>
+            <button
+              type="button"
+              className="playback-library-download"
+              aria-label={`Download ${row.filename || row.name} as CSV`}
+              title="Download CSV"
+              disabled={saving === row.id}
+              onClick={() => saveRow(row)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M8 2.5v7.2M5 6.9 8 9.9l3-3M3 11.5v1.5h10v-1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
         ))}
         {message && <p className="playback-library-status">{message}</p>}
       </div>

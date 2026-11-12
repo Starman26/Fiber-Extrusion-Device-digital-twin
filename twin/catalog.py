@@ -149,12 +149,12 @@ BLOCKS = [
     },
     {
         "id": "motor", "cls": DCMotor, "group": "Actuators", "title": "DC motor",
-        "summary": "Drives the take-up spool. Level 1: static duty-to-rpm line with dead zone and a first-order lag, identified without fiber (exp2b, 2026-10-05).",
-        "units": {"K": "rpm per % duty", "rpm0": "rpm", "u_min": "%", "u_width": "%", "tau": "s", "friction": "-"},
+        "summary": "Drives the take-up spool. Level 1: static duty-to-rpm line with dead zone and a first-order lag. Line K, n0 refit with fiber on the 2026-11-09 run; dead zone and lag from exp2b (2026-10-05, no fiber).",
+        "units": {"K": "rpm per % duty", "rpm0": "rpm", "u_min": "%", "u_width": "%", "tau": "s", "friction": "-", "drive_gain": "-"},
         "sources": {"K": "identified", "rpm0": "identified", "u_min": "identified", "u_width": "assumed", "tau": "identified"},
         "equations": [
-            equation("n_ss", [term("+", "(K u_m + n₀)", "static line, 20-80 % duty", "Spooler PID"),
-                              term("×", "clip((u_m - u_min)/u_w, 0, 1)", "dead zone below u_min"), term("÷", "friction", "health")], level=1),
+            equation("n_ss", [term("+", "(K g_d u_m + n₀)", "static line, 20-80 % duty; g_d drive gain (health)", "Spooler PID"),
+                              term("×", "clip((g_d u_m - u_min)/u_w, 0, 1)", "dead zone below u_min"), term("÷", "friction", "health")], level=1),
             equation("τ dn/dt", [term("+", "n_ss", "steady speed"), term("-", "n", "speed")], level=1,
                      note="τ 0.3-0.5 s from the free deceleration 80 -> 0 %; sampling 0.2 s on the device. Loaded (fiber) the same rpm needs the same duty within 1 rpm."),
             equation("L di/dt", [term("+", "u_m", "applied voltage"), term("-", "R i", "resistive drop"),

@@ -79,6 +79,30 @@ matlab -batch "cd('validation/matlab'); identify_thermal; identify_motor"
   fan and extrusion, like operating the real GUI. Set `PYTHON` to pick the interpreter.
 - **Teleop**: placeholder.
 
+## Live twin of the real FrED
+
+`twin/sync.py` keeps the twin synchronized with the machine, row by row, from the `data_retrieval.py` columns:
+
+- **free twin** (`*_twin`): driven only by the run inputs read from each row (setpoints, gains, loop modes, feed, fan;
+  numbers after 2 s unchanged, modes at once). `residual_mm` = IG-028 - free twin grows when the machine drifts.
+- **synced twin** (`*_sync`): the same plus `DiameterObserver`, which pulls the spinline state towards the IG-028
+  (`tau_fast` 3 s) and learns the level offset `k_sync` (`tau_slow` 120 s, only once inputs and fiber have been steady
+  for 120 s).
+- The twin clock is the device clock (`t_s` of each row), so a live run and a replay of its CSV give the same result.
+
+On the three IG runs (2026-10-22 00:23 and 22:06, 2026-11-03), RMSE against the IG-028 median of 10 s: free twin
+0.067-0.21 mm, synced twin 0.023-0.067 mm (correlation 0.53-0.87). With the IG hidden for the last 15 min the synced
+twin predicts 0.052-0.063 mm against 0.057-0.069 mm for the free twin. The live path reproduces the offline
+`compare_json` free twin within 0.001 mm on average.
+
+```powershell
+python apps/scripts/shadow_twin.py --host <pi-ip>                       # live: the Pi runs fred-device-mod (twin_link, port 5555)
+python apps/scripts/shadow_twin.py --replay <session.csv> --speed 10 --no-stdin --save outputs/shadow.csv
+```
+
+`shadow_twin.py` prints the `live_twin.py` protocol (one JSON object per line: `ok`, then `{"t", "row", "label"}` per
+device row, `applied` on input changes, `end`), so the viewer can draw it as a live run.
+
 ## Methodological Reference
 
 Saxena et al. (2008). Reference for the degradation simulation and run-to-failure data generation approach.

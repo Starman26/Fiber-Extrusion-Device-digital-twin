@@ -1,4 +1,3 @@
-// Video-trimmer style range selector: the blue span is the visible window, the marker is the cursor.
 import { useEffect, useRef, useState } from 'react'
 
 const MIN_SPAN = 0.2
@@ -92,7 +91,7 @@ function StampField({ label, value, onCommit }) {
   )
 }
 
-export default function RangeCutter({ min, max, start, end, head, onChange, actions = null }) {
+export default function RangeCutter({ min, max, start, end, head, onChange, actions = null, open = true, onToggle = null }) {
   const trackRef = useRef(null)
   const drag = useRef(null)
   const span = Math.max(max - min, MIN_SPAN)
@@ -154,32 +153,53 @@ export default function RangeCutter({ min, max, start, end, head, onChange, acti
   for (let t = Math.ceil(min / step) * step; t <= max - step * 0.25; t += step) ticks.push(t)
 
   return (
-    <div className="cutter">
-      <div
-        className="cutter-track"
-        ref={trackRef}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onDoubleClick={() => onChange({ start: min, end: max, head: Math.min(Math.max(head, min), max) })}
-        aria-label="Select the period and the instant"
-      >
-        <div className="cutter-sel" style={{ left: `${left}%`, width: `${width}%` }} />
-        <div className="cutter-handle" style={{ left: `${left}%` }} />
-        <div className="cutter-handle" style={{ left: `${left + width}%` }} />
-        <div className="cutter-head" style={{ left: `${headLeft}%` }} />
-      </div>
-      <div className="cutter-ticks" aria-hidden="true">
-        {ticks.map((t) => (
-          <span key={t} style={{ left: `${((t - min) / span) * 100}%` }}>{formatStamp(t).slice(0, 8)}</span>
-        ))}
-      </div>
+    <div className={`cutter${open ? '' : ' collapsed'}`}>
+      {open && (
+        <>
+          <div
+            className="cutter-track"
+            ref={trackRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onDoubleClick={() => onChange({ start: min, end: max, head: Math.min(Math.max(head, min), max) })}
+            aria-label="Select the period and the instant"
+          >
+            <div className="cutter-sel" style={{ left: `${left}%`, width: `${width}%` }} />
+            <div className="cutter-handle" style={{ left: `${left}%` }} />
+            <div className="cutter-handle" style={{ left: `${left + width}%` }} />
+            <div className="cutter-head" style={{ left: `${headLeft}%` }} />
+          </div>
+          <div className="cutter-ticks" aria-hidden="true">
+            {ticks.map((t) => (
+              <span key={t} style={{ left: `${((t - min) / span) * 100}%` }}>{formatStamp(t).slice(0, 8)}</span>
+            ))}
+          </div>
+        </>
+      )}
       <div className="cutter-fields">
-        <StampField label="Start" value={start} onCommit={(value) => emit(value, end, head)} />
-        <button type="button" className="cutter-mark" title="Set start to the marker" aria-label="Set start to the marker" onClick={() => emit(head, end, head)}>[</button>
-        <StampField label="End" value={end} onCommit={(value) => emit(start, value, head)} />
-        <button type="button" className="cutter-mark" title="Set end to the marker" aria-label="Set end to the marker" onClick={() => emit(start, head, head)}>]</button>
+        {onToggle && (
+          <button
+            type="button"
+            className="cutter-fold"
+            aria-expanded={open}
+            aria-label={open ? 'Collapse playback bar' : 'Expand playback bar'}
+            onClick={onToggle}
+          >
+            <svg className={`group-chevron${open ? ' open' : ''}`} viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+        {open && (
+          <>
+            <StampField label="Start" value={start} onCommit={(value) => emit(value, end, head)} />
+            <button type="button" className="cutter-mark" title="Set start to the marker" aria-label="Set start to the marker" onClick={() => emit(head, end, head)}>[</button>
+            <StampField label="End" value={end} onCommit={(value) => emit(start, value, head)} />
+            <button type="button" className="cutter-mark" title="Set end to the marker" aria-label="Set end to the marker" onClick={() => emit(start, head, head)}>]</button>
+          </>
+        )}
         {actions}
         <div className="cutter-duration">
           <span>Duration</span>

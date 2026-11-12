@@ -1,21 +1,12 @@
-"""Runs one of the identification experiments on the MIT FrED device without touching the GUI by hand.
+"""Scripted identification experiments on the MIT FrED, driven through the GUI widgets.
 
-    python3 experiment_runner.py 1      heater open-loop steps 25 % -> 40 % -> 0 % (thermal identification)
-    python3 experiment_runner.py 2      DC motor open-loop PWM steps, then closed loop at 30, 45, 20 rpm (no fiber)
-    python3 experiment_runner.py 3      closed-loop extrusion at 93 C, spooler steps 30, 40, 20, 30 rpm (fiber + camera)
-    python3 experiment_runner.py 4      extrusion at 0.2 rpm / 39 rpm with the Keyence IG-028: heater steps 97, 90, 105, 97 C
-                                        and fan steps 0, 100, 30 % (identifies the thermal draw factor of the twin, phase 1)
+    python3 experiment_runner.py 1      heater open loop 25 % -> 40 % -> 0 %
+    python3 experiment_runner.py 2      DC motor open-loop PWM steps, then closed loop 30, 45, 20 rpm (no fiber)
+    python3 experiment_runner.py 3      extrusion at 93 C, spooler 30, 40, 20, 30 rpm (fiber + camera)
+    python3 experiment_runner.py 4      feed 0.2 rpm, spool 39 rpm, IG-028: heater 97, 90, 105, 97 C, fan 0, 100, 30 %
 
-Experiment 4 reads the IG-028 through the Teensy (ig_sensor.py next to this file, same as data_retrieval.py): the fiber
-condition and the ig_* columns come from the sensor, the stream goes to retrieval/ig_stream_<stamp>.csv. Without the
-Teensy the experiment still runs (camera only) and says so.
-
-Needs data_retrieval.py in the same folder: the wide CSV is written as usual and every action of the schedule is an
-"event" row in it. The original application runs unchanged; the schedule only writes the same widgets and flags the
-operator would (setValue on spin boxes and sliders, the mode flags of UserInterface) from a QTimer in the GUI thread.
-At the end, or on over-temperature, everything is set to a safe state and "Download CSV File" is triggered with the
-experiment name. The operator still has to: calibrate the camera and engage the fiber (experiment 3), and note the
-ambient temperature.
+Needs data_retrieval.py in the same folder. Each step is logged as an event row. Ends in a safe state and
+triggers "Download CSV File". Over-temperature aborts. Experiment 3 needs the camera calibrated and the fiber engaged.
 """
 import os
 import sys
@@ -25,7 +16,7 @@ import time
 from data_retrieval import Recorder, patch_database, start_frame_logger
 
 try:
-    import ig_sensor  # Keyence IG-028 through the Teensy, optional (experiment 4)
+    import ig_sensor  # optional, experiment 4
 except Exception as exc:
     ig_sensor = None
     print("[experiment] IG sensor module unavailable: %s" % exc)
@@ -33,20 +24,17 @@ except Exception as exc:
 T_MAX_C = 150.0
 TICK_S = 0.2
 
-# Experiment 3 gains. Kp 1 / Ki 0.001 settle 15 C below the setpoint for ~25 min (P term alone holds ~78 C).
-# Simulated with the GUI PID and the thermal parameters fitted on 2026-10-05: Kp 1.5 / Ki 0.005 peaks at 95-98 C and
-# holds 91-95 C after 4-12 min; Kp 2 / Ki 0.01 peaks at 99-102 C. Gains are logged, the twin reproduces whichever were used.
+# Kp 1 / Ki 0.001 sat ~15 C low for 25 min. These peak at 95-98 C, hold 91-95 C (simulated).
 EXP3_TEMPERATURE_GAINS = (1.5, 0.005, 0.05)
-T_MAX_TICKS = 5  # over-temperature must persist 5 ticks (1 s): the filtered temperature carries sensor spikes
+T_MAX_TICKS = 5  # 1 s, ignores sensor spikes
 EXP3_MOTOR_GAINS = (0.5, 0.5, 0.05)
 
-# Experiment 4 gains. The GUI defaults (1, 0.001, 0.05) held 97.8 C at setpoint 99 on 2026-10-22 00:23 but stalled at
-# 88-92 C for 25 min on the 22:06 run (setpoint 97): too little integral action. EXP3 gains reach the setpoint.
+# GUI defaults (1, 0.001, 0.05) stalled at 88-92 C for 25 min on 2026-10-22 (setpoint 97).
 EXP4_TEMPERATURE_GAINS = EXP3_TEMPERATURE_GAINS
-EXP4_PRIME_FEED_RPM, EXP4_PRIME_SPOOL_RPM = 0.3, 30.0   # the fiber started on 22:06 only after feed 0.3 / spool 30 by hand
+EXP4_PRIME_FEED_RPM, EXP4_PRIME_SPOOL_RPM = 0.3, 30.0   # needed to start the fiber
 EXP4_FEED_RPM, EXP4_SPOOL_RPM, EXP4_FAN_PCT = 0.2, 39.0, 30
-EXP4_HOLD_S = 240          # each heater / fan level is held this long (the diameter settles in ~1 min, the rest is statistics)
-IG_FIBER_MIN_MM = 0.10     # the IG sees fiber above this (beam-free reading ~0.04 mm)
+EXP4_HOLD_S = 240          # s per level, diameter settles in ~1 min
+IG_FIBER_MIN_MM = 0.10     # beam-free reading ~0.04 mm
 
 
 def _set(gui, attr, value):
@@ -60,7 +48,7 @@ class Step:
 
 
 def sustained(predicate, seconds):
-    """Condition that is true once predicate(ctx) has held for `seconds` of consecutive ticks."""
+    """True once predicate(ctx) has held for `seconds`."""
     state = {"since": None}
 
     def check(ctx):
@@ -87,7 +75,7 @@ class Context:
         return self.last("diameter_readings", 0.0)
 
     def ig_diameter(self):
-        """Mean IG diameter [mm] over the last 0.6 s, or None without sensor data (stale after 2 s counts as none)."""
+        """Mean IG diameter [mm] over the last 0.6 s, None if no data in the last 2 s."""
         if self.ig is None:
             return None
         last = self.ig.latest()
@@ -97,7 +85,7 @@ class Context:
         return mean if n else None
 
 
-# ---------------------------------------------------------------- actions shared by the experiments
+# actions
 
 def heater_open_loop(gui, pwm):
     _set(gui, "heater_open_loop_pwm", pwm)
@@ -133,7 +121,7 @@ def dc_closed_loop(gui, rpm, gains=None):
 
 
 def dc_off(gui):
-    """The last duty cycle stays applied when a loop is disabled, so pass through open loop at 0 %."""
+    """Open loop at 0 %. Disabling the loop keeps the last duty applied."""
     dc_open_loop(gui, 0)
 
 
@@ -158,7 +146,7 @@ def safe_state(gui):
     dc_off(gui)
 
 
-# ---------------------------------------------------------------- the three experiments
+# experiments
 
 def experiment_1():
     return "exp1_heater_openloop_25_40_0", [
@@ -203,20 +191,18 @@ def experiment_3():
 
 
 def experiment_4():
-    """Heater and fan steps at fixed feed and spool, diameter from the IG-028. Each level is held EXP4_HOLD_S so the
-    diameter settles and the step's mean is a clean point for the twin's thermal draw factor (a, E_a) and its lag (tau_d).
-    Order: reference 97 C / fan 30 -> heater 90 -> 105 -> back to 97 -> fan 0 -> fan 100 -> back to 30."""
+    """Heater and fan steps at fixed feed and spool, for the thermal draw factor (a, E_a) and lag (tau_d)."""
     T_ref = 97.0
 
     def near(T_target, tol=7.0):
-        # the GUI default PID settles slowly and 1-2 C under the setpoint: a wide band held 20 s is enough to start
+        # PID settles slowly and 1-2 C low, so use a wide band
         return sustained(lambda c: c.temperature() is not None and abs(c.temperature() - T_target) < tol, 20)
 
     def fiber_seen(c):
         d_ig = c.ig_diameter()
         if d_ig is not None:
             return IG_FIBER_MIN_MM < d_ig < 1.5
-        return 0.1 < c.diameter() < 1.5   # no sensor: fall back to the camera
+        return 0.1 < c.diameter() < 1.5   # camera fallback
     fiber = sustained(fiber_seen, 10)
 
     def preheat(g):
@@ -255,10 +241,10 @@ def experiment_4():
 EXPERIMENTS = {"1": experiment_1, "2": experiment_2, "3": experiment_3, "4": experiment_4}
 
 
-# ---------------------------------------------------------------- scheduler
+# scheduler
 
 class ExperimentRunner:
-    """Advances through the steps on every tick(); call it from a QTimer in the GUI thread."""
+    """Steps through the schedule. tick() runs from a QTimer in the GUI thread."""
 
     def __init__(self, gui, database, recorder, name, steps, now=time.time, log=print, ig=None):
         self.ctx = Context(gui, database, now, ig)
@@ -326,7 +312,7 @@ class ExperimentRunner:
         threading.Timer(3.0, self._release).start()
 
     def _release(self):
-        """Three seconds after the safe state the loops have applied 0 %, so they can be switched off."""
+        """Turns the loops off after 0 % has been applied, then writes the GUI CSV."""
         try:
             all_loops_off(self.gui)
             self.db.generate_csv(self.name)
@@ -378,7 +364,7 @@ def main():
 
     hardware_thread = threading.Thread(target=fred_main.hardware_control, args=(ui,))
     hardware_thread.start()
-    time.sleep(3)  # hardware objects created, PWM outputs started
+    time.sleep(3)  # wait for hardware init
 
     runner = ExperimentRunner(ui, Database, recorder, name, steps, ig=ig)
     timer = QTimer()

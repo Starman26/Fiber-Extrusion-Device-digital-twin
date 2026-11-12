@@ -1,5 +1,6 @@
-// SVG time-series chart. Series options: axis: 'right', kind: 'points', dashed.
-// onRangeChange enables wheel zoom, drag to pan and double-click to reset.
+// series opts: axis: 'right', kind: 'points', dashed
+// bands: [t0, t1] or { t0, t1, color, label }
+// onRangeChange enables wheel zoom, drag pan, double-click reset.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 
 const W = 640
@@ -53,7 +54,7 @@ function extent(series, i0, i1, stride) {
   return [yMin - padY, yMax + padY]
 }
 
-export default function LineChart({ title, unit, unitRight = '', t, series, height = 230, xRange = null, cursorIndex = null, reveal = false, onSeek = null, onRangeChange = null, tools = null, bands = [], dim = null }) {
+export default function LineChart({ title, unit, unitRight = '', t, series, height = 230, xRange = null, cursorIndex = null, reveal = false, onSeek = null, onRangeChange = null, tools = null, bands = [], dim = null, dimFuture = true }) {
   const n = t?.length ?? 0
   const hasRight = series.some((s) => s.axis === 'right')
   const padRight = hasRight ? RIGHT_AXIS : PAD.right
@@ -160,7 +161,7 @@ export default function LineChart({ title, unit, unitRight = '', t, series, heig
   const cursorVisible = cursorT !== null && cursorT >= xMin && cursorT <= xMax
   const cursorX = cursorVisible ? sx(cursorT) : PAD.left
   const plotRight = PAD.left + plotW
-  const dimRight = !reveal && cursorVisible && cursorX < plotRight
+  const dimRight = dimFuture && !reveal && cursorVisible && cursorX < plotRight
   const unitOf = (s) => (s.axis === 'right' ? unitRight : unit) || ''
   const onMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect()
@@ -286,9 +287,18 @@ export default function LineChart({ title, unit, unitRight = '', t, series, heig
         ))}
         <text x={W - padRight} y={height - 4} className="axis-label">Time (s)</text>
         <rect x={PAD.left} y={padTop} width={plotW} height={plotH} className="frame" />
-        {bands.filter(([a, b]) => b >= xMin && a <= xMax).map(([a, b], i) => (
-          <rect key={`band${i}`} className="band" x={sx(Math.max(a, xMin))} y={padTop} width={Math.max(1, sx(Math.min(b, xMax)) - sx(Math.max(a, xMin)))} height={plotH} />
-        ))}
+        {bands.map((band) => (Array.isArray(band) ? { t0: band[0], t1: band[1] } : band))
+          .filter(({ t0: a, t1: b }) => b >= xMin && a <= xMax)
+          .map(({ t0: a, t1: b, color, label }, i) => {
+            const x0 = sx(Math.max(a, xMin))
+            const w = Math.max(1, sx(Math.min(b, xMax)) - x0)
+            return (
+              <g key={`band${i}`}>
+                <rect className={color ? 'band-color' : 'band'} x={x0} y={padTop} width={w} height={plotH} style={color ? { fill: color } : undefined} />
+                {label && w > label.length * 5.2 && <text x={x0 + w / 2} y={padTop + 11} className="band-label">{label}</text>}
+              </g>
+            )
+          })}
         {dimRight && (
           <defs>
             <clipPath id={`${clipId}-past`}><rect x={PAD.left} y={padTop} width={Math.max(0, cursorX - PAD.left)} height={plotH} /></clipPath>

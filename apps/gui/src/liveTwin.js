@@ -7,9 +7,35 @@ const asJson = async (r) => {
 const postJson = (url, body) =>
   fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(asJson)
 
-// Live twin: startLive returns {id}, liveEvents streams the rows, liveCommand sends set/pause/resume/stop.
+// liveCommand cmds: set, pause, resume, stop
 export const startLive = (request) => postJson('/api/live/start', request)
 
 export const liveEvents = (id) => new EventSource(`/api/live/events?id=${encodeURIComponent(id)}`)
 
 export const liveCommand = (id, command) => postJson('/api/live/set', { id, ...command })
+
+// request: {host, port} of the Pi or {replay: csvPath, speed}
+export const startFred = (request) => postJson('/api/live/start', { kind: 'fred', ...request })
+
+// Reply event: {actuated} or {refused}
+export const actuateFred = (id, set) => liveCommand(id, { cmd: 'actuate', set })
+
+// phase: extrusion_ok | fiber_broke | insufficient_material | other | waiting. Reply: {phase_ack} or {refused}
+export const fredPhase = (id, phase, note = '') => liveCommand(id, { cmd: 'phase', phase, note })
+
+// Faults from twin/faults/catalog.py. Start 10-20 s after queueing, last 2-4 min. Queue event: {faults: [...]}
+export const fredFault = (id, kind, { twin = true, physical = false } = {}) => liveCommand(id, { cmd: 'fault', kind, twin, physical })
+export const cancelFault = (id, faultId) => liveCommand(id, { cmd: 'fault_cancel', id: faultId })
+
+// Run CSVs in outputs/
+export const runFileText = async (name) => {
+  const r = await fetch(`/api/live/file?name=${encodeURIComponent(name)}`)
+  if (!r.ok) {
+    let message = `could not read ${name} (${r.status})`
+    try { message = (await r.json()).error || message } catch { /* not json */ }
+    throw new Error(message)
+  }
+  return r.text()
+}
+
+export const deleteRunFile = (name) => postJson('/api/live/delete', { name })

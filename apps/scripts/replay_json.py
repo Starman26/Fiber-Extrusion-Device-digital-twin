@@ -1,9 +1,8 @@
-"""Reads a device CSV on stdin (or {"path": "..."} to read a file on disk), its time series as JSON on stdout.
+"""Converts a device CSV (stdin, or {"path": ...} / {"csv": ...}) to JSON time series on stdout.
 
-Accepts the two formats produced on the device:
-  - the wide CSV of data_retrieval.py (one row per 0.1 s, columns t_s, t_epoch, event, label, ...), returned as is;
-  - the sectioned CSV of the GUI's "Download CSV File" (TEMPERATURE DATA, ...), merged on a 0.1 s grid by validation.real_data.
-Numeric columns become series (null where missing); event and label columns become jump points.
+Formats:
+  data_retrieval.py CSV   0.1 s rows, columns t_s, t_epoch, event, label, ...
+  GUI "Download CSV File"  sectioned (TEMPERATURE DATA, ...), merged on a 0.1 s grid by validation.real_data
 """
 import io
 import json
@@ -103,7 +102,7 @@ def add_groups(result):
 
 
 def parse_text(text):
-    """Replay data of a CSV text in either device format."""
+    """Parses CSV text in either device format."""
     head = text[:200]
     if "TEMPERATURE DATA" in head or "COOLING DATA" in head:
         return add_groups(sectioned(text))
@@ -111,7 +110,7 @@ def parse_text(text):
 
 
 def read_request(text):
-    """stdin is either the CSV itself or {"path": ...} / {"csv": ...}; returns (csv text, request dict)."""
+    """Returns (csv text, request dict) from raw CSV or {"path": ...} / {"csv": ...}."""
     if text.lstrip().startswith("{"):
         request = json.loads(text)
         if "csv" in request:

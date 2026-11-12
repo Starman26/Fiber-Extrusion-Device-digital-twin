@@ -1,11 +1,10 @@
-"""Runs the reference model (port of simulacion_FrED.m) and reproduces its figure(1).
+"""Runs the reference model (port of simulacion_FrED.m) and plots its figure(1).
 
-Examples
-    python apps/scripts/run_reference_model.py                      MATLAB inputs: u_m = 0.3 + 0.7 sin(0.1 t), u_h = 1, u_f = 0.3, u_a = 0.3
+    python apps/scripts/run_reference_model.py                      u_m = 0.3 + 0.7 sin(0.1 t), u_h = 1, u_f = 0.3, u_a = 0.3
     python apps/scripts/run_reference_model.py --um 1 --uh 0.8      constant inputs
     python apps/scripts/run_reference_model.py --matlab validation/data/matlab_reference.csv
 
-To export the oracle from MATLAB, append to simulacion_FrED.m (after dde23) and run it once:
+MATLAB export (append to simulacion_FrED.m after dde23):
     opts = ddeset('RelTol', 1e-6, 'AbsTol', 1e-9);
     sol = dde23(@modelo_FrED, tau, history, tspan, opts);
     tq = (0:0.1:tfinal)'; xq = deval(sol, tq)';
