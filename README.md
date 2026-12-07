@@ -40,6 +40,9 @@ Python commands use `.venv/bin/python`.
 
 Saved experiments, the editable fault list and workflow results need Supabase: copy `apps/gui/.env.example` to
 `apps/gui/.env.local` and fill the project URL and publishable key. Without it the app runs on local files only.
+Or connect a project from Settings → Project Settings → Database: the app reloads with that project's past sessions,
+fault table and name. Run `supabase/faults.sql` and `supabase/project.sql` once in its SQL editor; the name comes from
+the one row of the `project` table (renaming in Settings writes it there).
 Model API keys are entered in the app's AI view and stay on that computer.
 
 Without the repository, `pip install digital-twin-modeler fred-twin` gives the library, `dtm` and the FrED twin

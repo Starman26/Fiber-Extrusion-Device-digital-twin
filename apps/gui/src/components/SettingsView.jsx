@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTwinVersion } from '../twinVersion.js'
 import { TwinVersionBadge } from './TwinVersion.jsx'
 import { ConnectionChecks } from './AiView.jsx'
-import { DEFAULT_PROJECT_NAME, saveProjectName, useProjectName } from '../projectName.js'
-import { cloudId, cloudSource, projectIdOf, readDatabase, saveDatabase, testDatabase } from '../experiments.js'
+import { DEFAULT_PROJECT_NAME, projectNameSource, saveProjectName, useProjectName } from '../projectName.js'
+import { cloud, cloudId, cloudSource, projectIdOf, readDatabase, saveDatabase, testDatabase } from '../experiments.js'
 
 // Panel sizes, folded panels and last tabs the app remembers (not the FrED address)
 const LAYOUT_KEYS = [
@@ -42,7 +42,9 @@ function ProjectName({ own }) {
         <input className="field-input" value={text} onChange={(event) => setText(event.target.value)} disabled={busy || saved === null}
           placeholder={DEFAULT_PROJECT_NAME} aria-label="Project name" />
         <span className={`ai-check-detail${error ? ' project-error' : ''}`} role="status">
-          {error || `Shown on the home page as “Welcome to Digital Twin Modeler @${saved ?? '…'}”. Saved ${own ? "in the app's settings" : 'as "name" in the twin.json of this project'}.`}
+          {error || `Shown on the home page as “Welcome to Digital Twin Modeler @${saved ?? '…'}”. ${projectNameSource() === 'database'
+            ? `Comes from the connected database (${cloudId}); saving renames it there for everyone.`
+            : `Saved ${own ? "in the app's settings" : 'as "name" in the twin.json of this project'}${cloud ? ' and in the connected database' : ''}.`}`}
         </span>
       </div>
       {own && saved !== null && saved !== DEFAULT_PROJECT_NAME && !changed
@@ -111,6 +113,16 @@ function ProjectDatabase() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
 
+  const [contents, setContents] = useState(null)
+  const projectName = useProjectName()
+
+  // What the connected database brings: its sessions (experiments) and the project name declared there
+  useEffect(() => {
+    if (!cloud) return
+    cloud.from('experiments').select('id', { count: 'exact', head: true })
+      .then(({ count, error: problem }) => setContents(problem ? { sessions: null } : { sessions: count ?? 0 }))
+  }, [])
+
   useEffect(() => {
     readDatabase().then((data) => {
       setSaved(data || { url: '', key: '' })
@@ -153,12 +165,16 @@ function ProjectDatabase() {
     }
   }
 
+  const named = projectNameSource() === 'database' ? ` Project “${projectName}”.` : ''
+  const brings = contents
+    ? `${named}${contents.sessions === null ? ' Its experiments table is not reachable.' : ` ${contents.sessions} saved session${contents.sessions === 1 ? '' : 's'}.`}`
+    : named
   const status = saved === undefined
     ? 'Reading…'
     : cloudSource === 'settings'
-      ? `Connected to ${cloudId}, saved for this project.`
+      ? `Connected to ${cloudId}, saved for this project.${brings}`
       : cloudSource === 'env'
-        ? `Using ${cloudId} from apps/gui/.env.local. Save a database here to use another one for this project.`
+        ? `Using ${cloudId} from apps/gui/.env.local.${brings} Save a database here to use another one for this project.`
         : 'No database: sessions are opened from CSV files only.'
 
   return (
@@ -179,7 +195,7 @@ function ProjectDatabase() {
           <input className="field-input" value={key} onChange={(event) => setKey(event.target.value)} disabled={!!busy}
             placeholder="Publishable key, sb_publishable_…" aria-label="Supabase publishable key" spellCheck={false} />
           <span className={`ai-check-detail${error ? ' project-error' : ''}`} role="status">
-            {error || 'Both are in Supabase → Project Settings (General for the id, API Keys for the key). The project needs the experiments table and storage bucket.'}
+            {error || 'Both are in Supabase → Project Settings (General for the id, API Keys for the key). The project needs the experiments table and storage bucket; its past sessions, fault table and project name (supabase/project.sql) load on connect.'}
           </span>
         </div>
         <button type="submit" className="ai-btn" disabled={!!busy || !project.trim() || !key.trim()}>{busy || 'Connect'}</button>
