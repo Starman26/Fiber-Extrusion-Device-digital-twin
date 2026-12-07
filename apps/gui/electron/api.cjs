@@ -1,6 +1,7 @@
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
-const { spawn } = require('child_process')
+const { execFileSync, spawn } = require('child_process')
 
 const live = new Map()
 const children = new Set()
@@ -32,14 +33,91 @@ const fail = (res, error, stderr) => {
   res.end(JSON.stringify({ ok: false, error: (stderr || error.message || String(error)).trim() }))
 }
 
-const pyEnv = () => ({
-  ...process.env,
-  PYTHONUTF8: '1',
-  PYTHONIOENCODING: 'utf-8',
-  PYTHONUNBUFFERED: '1',
-  PYTHONDONTWRITEBYTECODE: '1',
-  PYTHONNOUSERSITE: '1'
-})
+// Project folder the app works on (made by dtm new): its twin/ replaces the one of the app's repository in every
+// Python helper (DTM_PROJECT, apps/scripts/twin_project.py). '' = the app's own twin. Kept in ~/.digital-twin-modeler.
+const PROJECT_SETTINGS = path.join(os.homedir(), '.digital-twin-modeler', 'app.json')
+const PROJECT_FILES = ['twin.json', 'twin/__init__.py', 'twin/graph.py', 'twin/charts/__init__.py']
+let project = null
+
+const projectProblem = (folder) => {
+  if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) return `${folder || 'The path'} is not a folder`
+  const missing = PROJECT_FILES.filter((name) => !fs.existsSync(path.join(folder, ...name.split('/'))))
+  return missing.length ? `Not a FrED twin project (missing ${missing.join(', ')}). Create one with: dtm new <folder>` : ''
+}
+
+const currentProject = () => {
+  if (project !== null) return project
+  let saved = process.env.DTM_PROJECT || ''
+  if (!saved) {
+    try { saved = JSON.parse(fs.readFileSync(PROJECT_SETTINGS, 'utf8')).project || '' } catch { saved = '' }
+  }
+  project = saved && !projectProblem(saved) ? path.resolve(saved) : ''
+  return project
+}
+
+const readSettings = () => {
+  try { return JSON.parse(fs.readFileSync(PROJECT_SETTINGS, 'utf8')) || {} } catch { return {} }
+}
+
+const writeSettings = (changes) => {
+  fs.mkdirSync(path.dirname(PROJECT_SETTINGS), { recursive: true })
+  fs.writeFileSync(PROJECT_SETTINGS, JSON.stringify({ ...readSettings(), ...changes }, null, 2))
+}
+
+const setProject = (folder) => {
+  project = folder ? path.resolve(folder) : ''
+  writeSettings({ project })
+}
+
+// Name shown in the app ("Welcome to Digital Twin Modeler @<name>"): "name" of the project's twin.json, or
+// "own_name" in ~/.digital-twin-modeler/app.json for the app's own twin (no twin.json there). Default FrED.
+const DEFAULT_NAME = 'FrED'
+
+const projectName = () => {
+  const folder = currentProject()
+  if (!folder) return String(readSettings().own_name || '').trim() || DEFAULT_NAME
+  try {
+    const name = JSON.parse(fs.readFileSync(path.join(folder, 'twin.json'), 'utf8')).name
+    if (typeof name === 'string' && name.trim()) return name.trim()
+  } catch { /* unreadable twin.json: the folder name */ }
+  return path.basename(folder)
+}
+
+// Git repository of the project: its "origin" as host/owner/repo, '' = a local repository (no remote), null = no git
+const projectRepo = (folder) => {
+  const git = (...args) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  try { git('rev-parse', '--git-dir') } catch { return null }
+  let remote = ''
+  try { remote = git('remote', 'get-url', 'origin') } catch { return '' }
+  return remote
+    .replace(/^git@([^:]+):/, '$1/') // git@github.com:owner/repo
+    .replace(/^[a-z+]+:\/\/([^@/]*@)?/i, '') // https://user@host/...
+    .replace(/\.git$/, '')
+}
+
+const setProjectName = (name) => {
+  const folder = currentProject()
+  if (!folder) { writeSettings({ own_name: name || undefined }); return }
+  const file = path.join(folder, 'twin.json')
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('twin.json is not a JSON object')
+  config.name = name || path.basename(folder)
+  fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`)
+}
+
+const pyEnv = () => {
+  const env = {
+    ...process.env,
+    PYTHONUTF8: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PYTHONUNBUFFERED: '1',
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONNOUSERSITE: '1'
+  }
+  if (currentProject()) env.DTM_PROJECT = currentProject()
+  else delete env.DTM_PROJECT
+  return env
+}
 
 // Same format as the Pi session files: 20261105_153212
 const localStamp = () => {
@@ -73,6 +151,204 @@ const writerDone = async (file) => {
   return false
 }
 
+// The Python that has orion-bridge (the one behind the `orion` command), and that command
+let orionTools = null
+const findOrion = () => {
+  if (orionTools) return orionTools
+  let exe = null
+  for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
+    for (const name of ['orion.exe', 'orion']) {
+      const candidate = path.join(dir, name)
+      if (dir && fs.existsSync(candidate)) { exe = candidate; break }
+    }
+    if (exe) break
+  }
+  let python = process.env.ORION_PYTHON || 'python'
+  if (!process.env.ORION_PYTHON && exe) {
+    const owner = path.join(path.dirname(path.dirname(exe)), 'python.exe')
+    if (fs.existsSync(owner)) python = owner
+  }
+  orionTools = { exe, python }
+  return orionTools
+}
+
+// One JSON object from a helper script that reads its request on stdin
+const runJson = (python, script, command, request, root) => new Promise((resolve) => {
+  const child = track(spawn(python, ['-u', script, command], { cwd: root, windowsHide: true, env: pyEnv() }))
+  let out = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk) => { out += chunk.toString() })
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+  child.on('error', (error) => resolve({ ok: false, error: error.message }))
+  child.on('close', () => {
+    const line = out.trim().split('\n').pop()
+    try { resolve(JSON.parse(line)) } catch { resolve({ ok: false, error: stderr.trim().split('\n').slice(-2).join('\n') || 'no answer from the helper' }) }
+  })
+  child.stdin.end(request ? JSON.stringify(request) : '')
+})
+
+// Runs git in the project folder; resolves { code, out, err } and never rejects
+const git = (root, args, timeoutMs = 8000) => new Promise((resolve) => {
+  let out = ''
+  let err = ''
+  let child
+  try {
+    child = track(spawn('git', args, { cwd: root, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }))
+  } catch (error) {
+    resolve({ code: -1, out: '', err: error.message })
+    return
+  }
+  const timer = setTimeout(() => { try { child.kill() } catch { /* gone */ } }, timeoutMs)
+  child.stdout.on('data', (chunk) => { out += chunk.toString() })
+  child.stderr.on('data', (chunk) => { err += chunk.toString() })
+  child.on('error', (error) => { clearTimeout(timer); resolve({ code: -1, out: '', err: error.message }) })
+  child.on('close', (code) => { clearTimeout(timer); resolve({ code, out: out.trim(), err: err.trim() }) })
+})
+
+// Local repo state plus whether the GitHub remote answers (git ls-remote, no fetch)
+const checkRepo = async (root) => {
+  const inside = await git(root, ['rev-parse', '--is-inside-work-tree'])
+  if (inside.code === -1) return { ok: false, state: 'missing', error: 'git is not installed or not on PATH.' }
+  if (inside.out !== 'true') return { ok: false, state: 'error', error: 'This folder is not a git repository.' }
+  const remote = await git(root, ['remote', 'get-url', 'origin'])
+  if (remote.code !== 0 || !remote.out) return { ok: false, state: 'error', error: 'No origin remote is set.' }
+  const [branch, commit, status, counts] = await Promise.all([
+    git(root, ['rev-parse', '--abbrev-ref', 'HEAD']),
+    git(root, ['log', '-1', '--format=%h %s']),
+    git(root, ['status', '--porcelain']),
+    git(root, ['rev-list', '--left-right', '--count', '@{upstream}...HEAD']),
+  ])
+  const [behind, ahead] = counts.code === 0 ? counts.out.split(/\s+/).map(Number) : [null, null]
+  const repo = remote.out.replace(/^https?:\/\/github\.com\//, '').replace(/^git@github\.com:/, '').replace(/\.git$/, '')
+  const info = {
+    repo,
+    url: remote.out,
+    branch: branch.out,
+    commit: commit.out,
+    changes: status.out ? status.out.split(/\r?\n/).length : 0,
+    ahead,
+    behind,
+  }
+  const reach = await git(root, ['ls-remote', '--exit-code', 'origin', 'HEAD'], 15000)
+  if (reach.code !== 0) return { ok: false, state: 'warn', ...info, error: reach.err.split(/\r?\n/).slice(-1)[0] || 'GitHub did not answer.' }
+  return { ok: true, state: 'ok', ...info }
+}
+
+// initialize, tools/list and list_devices against `orion mcp --account`, then close it
+const checkMcp = () => new Promise((resolve) => {
+  const { exe } = findOrion()
+  if (!exe) { resolve({ ok: false, state: 'missing', error: 'The orion command is not installed (pip install orion-bridge).' }); return }
+  const child = track(spawn(exe, ['mcp', '--account'], { windowsHide: true, env: pyEnv() }))
+  const pending = new Map()
+  let buffer = ''
+  let stderr = ''
+  let finished = false
+  const finish = (result) => {
+    if (finished) return
+    finished = true
+    clearTimeout(timer)
+    try { child.kill() } catch { /* gone */ }
+    resolve(result)
+  }
+  const timer = setTimeout(() => finish({ ok: false, state: 'error', error: 'orion mcp did not answer in 25 s' }), 25000)
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk.toString()
+    let k
+    while ((k = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, k).trim()
+      buffer = buffer.slice(k + 1)
+      if (!line) continue
+      let msg
+      try { msg = JSON.parse(line) } catch { continue }
+      const waiter = pending.get(msg.id)
+      if (waiter) { pending.delete(msg.id); waiter(msg) }
+    }
+  })
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+  child.on('error', (error) => finish({ ok: false, state: 'error', error: error.message }))
+  child.on('close', (code) => finish({ ok: false, state: 'error', error: stderr.trim().split('\n').slice(-2).join('\n') || `orion mcp exited with code ${code}` }))
+  let seq = 0
+  const call = (method, params) => new Promise((done) => {
+    const id = ++seq
+    pending.set(id, done)
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+  })
+  ;(async () => {
+    const init = await call('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'digital-twin-modeler', version: '0.0.1' } })
+    if (init.error) { finish({ ok: false, state: 'error', error: init.error.message }); return }
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n')
+    const tools = await call('tools/list', {})
+    const names = (tools.result?.tools || []).map((tool) => tool.name)
+    const listed = await call('tools/call', { name: 'list_devices', arguments: {} })
+    const text = (listed.result?.content || []).filter((item) => item.type === 'text').map((item) => item.text).join('\n')
+    const lines = text.split('\n').map((line) => line.trim()).filter(Boolean)
+    const problems = lines.filter((line) => line.startsWith('ORION account:'))
+    const devices = lines.filter((line) => !line.startsWith('ORION account:'))
+    finish({
+      ok: true,
+      state: problems.length ? 'warn' : 'ok',
+      server: init.result?.serverInfo || null,
+      tools: names,
+      devices,
+      problems: problems.map((line) => line.replace(/^ORION account:\s*/, '')),
+      error: listed.error?.message || (listed.result?.isError ? text : undefined)
+    })
+  })()
+})
+
+const slug = (text) => String(text || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'experiment'
+
+const listAiExperiments = (root) => {
+  const dir = path.join(root, 'outputs', 'ai_experiments')
+  if (!fs.existsSync(dir)) return []
+  const rows = []
+  for (const name of fs.readdirSync(dir)) {
+    try { rows.push(JSON.parse(fs.readFileSync(path.join(dir, name, 'experiment.json'), 'utf8'))) } catch { /* not an experiment */ }
+  }
+  return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+}
+
+const readJson = async (req) => {
+  try { return JSON.parse((await readBody(req)) || '{}') } catch { return {} }
+}
+
+async function dispatchAi(route, req, res, root) {
+  const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+  const post = req.method === 'POST'
+  const sessionScript = path.join(root, 'apps', 'scripts', 'orion_session.py')
+  const keysScript = path.join(root, 'apps', 'scripts', 'ai_keys.py')
+  const { python } = findOrion()
+
+  if (route === '/api/orion/session') { send(200, await runJson(python, sessionScript, 'status', null, root)); return true }
+  if (route === '/api/orion/send-code' && post) { send(200, await runJson(python, sessionScript, 'send-code', await readJson(req), root)); return true }
+  if (route === '/api/orion/verify' && post) { send(200, await runJson(python, sessionScript, 'verify', await readJson(req), root)); return true }
+  if (route === '/api/orion/sign-out' && post) { send(200, await runJson(python, sessionScript, 'sign-out', null, root)); return true }
+  if (route === '/api/ai/mcp') { send(200, await checkMcp()); return true }
+  if (route === '/api/ai/repo') { send(200, await checkRepo(root)); return true }
+  if (route === '/api/ai/keys' && !post) { send(200, await runJson(python, keysScript, 'status', null, root)); return true }
+  if (route === '/api/ai/keys' && post) {
+    const body = await readJson(req)
+    const command = body.action === 'clear' ? 'clear' : body.action === 'test' ? 'test' : 'set'
+    send(200, await runJson(python, keysScript, command, { provider: body.provider, key: body.key, base_url: body.base_url }, root))
+    return true
+  }
+  if (route === '/api/ai/experiments' && !post) { send(200, { ok: true, experiments: listAiExperiments(root) }); return true }
+  if (route === '/api/ai/experiments' && post) {
+    const body = await readJson(req)
+    const name = String(body.name || '').trim()
+    if (!name) { send(400, { ok: false, error: 'Give the experiment a name.' }); return true }
+    const id = `${localStamp()}_${slug(name)}`
+    const dir = path.join(root, 'outputs', 'ai_experiments', id)
+    fs.mkdirSync(dir, { recursive: true })
+    const definition = body.definition && typeof body.definition === 'object' && !Array.isArray(body.definition) ? body.definition : null
+    const experiment = { id, name, description: String(body.description || '').trim(), status: 'draft', created_at: new Date().toISOString(), definition }
+    fs.writeFileSync(path.join(dir, 'experiment.json'), JSON.stringify(experiment, null, 2))
+    send(200, { ok: true, experiment })
+    return true
+  }
+  return false
+}
+
 function handleApi(req, res, options) {
   let url
   try {
@@ -90,6 +366,112 @@ async function dispatch(url, req, res, options) {
   const liveScript = path.join(root, 'apps', 'scripts', 'live_twin.py')
   const route = url.pathname
   res.setHeader('Content-Type', 'application/json')
+
+  if ((route.startsWith('/api/orion/') || route.startsWith('/api/ai/')) && (await dispatchAi(route, req, res, root))) return
+
+  // Variable map of the twin (Modelation view), built from the current code on every request
+  // Model version (twin/versions.json); registers a new one if the twin code changed
+  if (route === '/api/twin/version') {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify(await runJson(python, path.join(root, 'apps', 'scripts', 'twin_version.py'), 'status', null, root)))
+    return
+  }
+  if (route === '/api/twin/map') {
+    const script = path.join(root, 'apps', 'scripts', 'twin_map.py')
+    const child = track(spawn(python, ['-u', script, '--stdout'], { cwd: root, windowsHide: true, env: pyEnv() }))
+    const out = []
+    let stderr = ''
+    child.stdout.on('data', (chunk) => out.push(chunk))
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+    child.on('error', (error) => fail(res, error))
+    child.on('close', (code) => {
+      if (code !== 0) {
+        fail(res, new Error(`the map script exited with code ${code}`), stderr.trim().split('\n').slice(-3).join('\n'))
+        return
+      }
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.end(Buffer.concat(out))
+    })
+    return
+  }
+
+  // Code editor of the Modelation view: twin/graph.py only. Saving writes code that Python runs, so only the app's own
+  // page may call it: local host name, same origin and a header another site cannot send without a preflight.
+  if (route === '/api/twin/code') {
+    const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+    const host = String(req.headers.host || '')
+    const origin = req.headers.origin
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) || (origin && origin !== `http://${host}`) || req.headers['x-twin-editor'] !== '1') {
+      send(403, { ok: false, error: 'only the app can use the code editor' })
+      return
+    }
+    const script = path.join(root, 'apps', 'scripts', 'twin_code.py')
+    const asked = url.searchParams.get('file')
+    const file = ['charts', 'charts_app'].includes(asked) ? asked : 'graph'
+    if (req.method === 'POST') send(200, await runJson(python, script, 'save', { ...(await readJson(req)), file }, root))
+    else send(200, await runJson(python, script, 'read', { file }, root))
+    return
+  }
+
+  // Project folder the app works on: GET where it is, POST { path } to open another ('' = the app's own twin)
+  if (route === '/api/project') {
+    const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+    const describe = () => {
+      const folder = currentProject() || root
+      return { ok: true, path: folder, name: path.basename(folder), display: projectName(), repo: projectRepo(folder), own: !currentProject(), settings: PROJECT_SETTINGS }
+    }
+    if (req.method !== 'POST') { send(200, describe()); return }
+    const host = String(req.headers.host || '')
+    const origin = req.headers.origin
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) || (origin && origin !== `http://${host}`) || req.headers['x-twin-editor'] !== '1') {
+      send(403, { ok: false, error: 'only the app can change the project' })
+      return
+    }
+    const body = await readJson(req)
+    // { display } renames the current project, { path } opens another
+    if (typeof body.display === 'string') {
+      try { setProjectName(body.display.trim().slice(0, 80)) } catch (error) { send(200, { ok: false, error: error.message }); return }
+      send(200, describe())
+      return
+    }
+    const asked = String(body.path || '').trim().replace(/^"(.*)"$/, '$1')
+    const problem = asked ? projectProblem(asked) : ''
+    if (problem) { send(200, { ok: false, error: problem }); return }
+    try { setProject(asked) } catch (error) { send(200, { ok: false, error: error.message }); return }
+    send(200, describe())
+    return
+  }
+
+  // Saved versions of the twin code (git commits of the project): list, save and restore. Same guard as the code editor.
+  if (route === '/api/twin/versions') {
+    const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+    const script = path.join(root, 'apps', 'scripts', 'twin_versions.py')
+    if (req.method !== 'POST') { send(200, await runJson(python, script, 'status', null, root)); return }
+    const host = String(req.headers.host || '')
+    const origin = req.headers.origin
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) || (origin && origin !== `http://${host}`) || req.headers['x-twin-editor'] !== '1') {
+      send(403, { ok: false, error: 'only the app can save or restore versions' })
+      return
+    }
+    const body = await readJson(req)
+    send(200, await runJson(python, script, body.action === 'restore' ? 'restore' : 'save', body, root))
+    return
+  }
+
+  // Dashboard of the Digital Twin panel, built from twin/charts on every request
+  if (route === '/api/twin/charts') {
+    const script = path.join(root, 'apps', 'scripts', 'twin_charts.py')
+    res.end(JSON.stringify(await runJson(python, script, 'json', { machine: url.searchParams.get('machine') || 'mit' }, root)))
+    return
+  }
+
+  // Names the code editors offer after an @: columns of the machine and of the twin, blocks and signals of the graph
+  if (route === '/api/twin/symbols') {
+    const script = path.join(root, 'apps', 'scripts', 'twin_symbols.py')
+    const request = { file: url.searchParams.get('file') || 'graph', machine: url.searchParams.get('machine') || 'mit' }
+    res.end(JSON.stringify(await runJson(python, script, 'json', request, root)))
+    return
+  }
 
   if (route === '/api/live/start') {
     if (req.method !== 'POST') { res.statusCode = 405; res.end(); return }

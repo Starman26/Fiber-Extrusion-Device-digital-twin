@@ -17,8 +17,13 @@ const PY_VERSION = '3.12.10'
 const PY_URL = `https://www.python.org/ftp/python/${PY_VERSION}/python-${PY_VERSION}-embed-amd64.zip`
 const GET_PIP = 'https://bootstrap.pypa.io/get-pip.py'
 
-// live_twin.py imports simulate_json.py and replay_json.py.
-const SCRIPTS = ['live_twin.py', 'simulate_json.py', 'replay_json.py']
+// live_twin.py imports simulate_json.py and replay_json.py. twin_map.py (Modelation view) renders its template and
+// cites shadow_twin.py and apps/device/data_retrieval.py. Every script api.cjs runs imports twin_project.py.
+const SCRIPTS = [
+  'twin_project.py', 'live_twin.py', 'simulate_json.py', 'replay_json.py', 'shadow_twin.py', 'twin_map.py', 'twin_map_docs.py',
+  'twin_map_template.html', 'twin_code.py', 'twin_charts.py', 'twin_symbols.py', 'twin_version.py', 'twin_versions.py',
+  'ai_keys.py', 'orion_session.py'
+]
 
 function copyPyTree(src, dest) {
   fs.mkdirSync(dest, { recursive: true })
@@ -34,11 +39,18 @@ function copyPyTree(src, dest) {
 function stageBackend() {
   fs.rmSync(backend, { recursive: true, force: true })
   copyPyTree(path.join(project, 'twin'), path.join(backend, 'twin'))
+  // model version history (twin/versioning.py) and the machine contract (twin/contract.py)
+  fs.copyFileSync(path.join(project, 'twin', 'versions.json'), path.join(backend, 'twin', 'versions.json'))
+  fs.copyFileSync(path.join(project, 'twin', 'contract.json'), path.join(backend, 'twin', 'contract.json'))
+  copyPyTree(path.join(project, 'digital_twin_modeler'), path.join(backend, 'digital_twin_modeler'))
   const scriptsDest = path.join(backend, 'apps', 'scripts')
   fs.mkdirSync(scriptsDest, { recursive: true })
   for (const name of SCRIPTS) {
     fs.copyFileSync(path.join(project, 'apps', 'scripts', name), path.join(scriptsDest, name))
   }
+  const deviceDest = path.join(backend, 'apps', 'device')
+  fs.mkdirSync(deviceDest, { recursive: true })
+  fs.copyFileSync(path.join(project, 'apps', 'device', 'data_retrieval.py'), path.join(deviceDest, 'data_retrieval.py'))
   const validationDest = path.join(backend, 'validation')
   fs.mkdirSync(validationDest, { recursive: true })
   fs.copyFileSync(path.join(project, 'validation', 'real_data.py'), path.join(validationDest, 'real_data.py'))

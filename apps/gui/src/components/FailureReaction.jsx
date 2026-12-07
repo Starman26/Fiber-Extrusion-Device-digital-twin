@@ -1,15 +1,10 @@
-// Physical (5 s mean) vs free twin vs camera-synced twin, one band per injected fault.
+// Physical vs free twin vs camera-synced twin, one band per injected fault. Charts from twin/charts.
 import { useEffect, useMemo, useRef } from 'react'
 import LineChart, { fmt } from './LineChart.jsx'
+import { buildPanels } from '../chartSpec.js'
 
 export const REACTION_VIEW = { id: 'reaction', label: 'Failure Reaction' }
 
-const INK = '#1a1a1a'
-const TWIN_FREE = '#1f5fbf'
-const TWIN_SYNC = '#d08a00'
-const SETPOINT = '#c8322b'
-const IG = '#0e8a9c'
-const SMOOTH_S = 5
 const PRE_S = 15     // s, baseline before each fault
 const POST_S = 60    // s, reaction = mean over the last POST_S of the fault
 
@@ -42,27 +37,6 @@ function lowerBound(arr, x) {
   return lo
 }
 
-// Centered moving mean over SMOOTH_S, keeps gaps.
-function smooth(t, values, keep = Number.isFinite) {
-  if (!values?.some(keep)) return null
-  const n = values.length
-  const dt = n > 1 ? Math.max(1e-3, (t[n - 1] - t[0]) / (n - 1)) : 0.1
-  const half = Math.max(1, Math.round(SMOOTH_S / dt / 2))
-  const out = new Array(n).fill(null)
-  let sum = 0
-  let count = 0
-  const ok = (i) => keep(values[i])
-  for (let i = 0; i < Math.min(n, half); i++) if (ok(i)) { sum += values[i]; count++ }
-  for (let i = 0; i < n; i++) {
-    const add = i + half
-    const drop = i - half - 1
-    if (add < n && ok(add)) { sum += values[add]; count++ }
-    if (drop >= 0 && ok(drop)) { sum -= values[drop]; count-- }
-    if (ok(i) && count) out[i] = sum / count
-  }
-  return out
-}
-
 function meanBetween(t, values, a, b) {
   if (!values) return NaN
   let sum = 0
@@ -79,8 +53,6 @@ function change(t, values, fault) {
   return meanBetween(t, values, post0, fault.t1) - meanBetween(t, values, fault.t0 - PRE_S, fault.t0)
 }
 
-const line = (name, values, color, extra = {}) => (values?.some(Number.isFinite) ? { name, values, color, ...extra } : null)
-
 function useScale(ref) {
   useEffect(() => {
     const el = ref.current
@@ -93,42 +65,17 @@ function useScale(ref) {
   }, [ref])
 }
 
-export default function FailureReaction({ session, cut, trimmed, cursor, follow, onSeek, onRangeChange, onZoom, header }) {
+export default function FailureReaction({ session, spec, cut, trimmed, cursor, follow, onSeek, onRangeChange, onZoom, header }) {
   const stackRef = useRef(null)
   useScale(stackRef)
   const { t, faults } = session
-  const tw = session.twin || {}
 
-  const panels = useMemo(() => {
-    const cam = smooth(t, session.diameter, (v) => Number.isFinite(v) && v > 0.05)
-    const ig = smooth(t, session.diameterIg, (v) => Number.isFinite(v) && v > 0.1)
-    return [
-      { id: 'heater', title: 'Heater duty', unit: '%', phys: session.duty, twin: tw.heaterDuty, series: [
-        line('physical (5 s mean)', smooth(t, session.duty), INK),
-        line('twin free', tw.heaterDuty, TWIN_FREE),
-      ] },
-      { id: 'temp', title: 'Temperature reading', unit: '°C', phys: session.filtered, twin: tw.temperature, series: [
-        line('physical (5 s mean)', smooth(t, session.filtered), INK),
-        line('twin free', tw.temperature, TWIN_FREE),
-        line('setpoint', session.setpoint, SETPOINT, { dashed: true }),
-      ] },
-      { id: 'sduty', title: 'Spool duty', unit: '%', phys: session.spoolerDuty, twin: tw.spoolerDuty, series: [
-        line('physical (5 s mean)', smooth(t, session.spoolerDuty), INK),
-        line('twin free', tw.spoolerDuty, TWIN_FREE),
-      ] },
-      { id: 'rpm', title: 'Spool rpm (measured)', unit: 'rpm', phys: session.spooler, twin: tw.spooler, series: [
-        line('physical (5 s mean)', smooth(t, session.spooler), INK),
-        line('twin free', tw.spooler, TWIN_FREE),
-        line('setpoint', session.spoolerSet, SETPOINT, { dashed: true }),
-      ] },
-      { id: 'diam', title: 'Diameter', unit: 'mm', phys: cam || ig, twin: tw.diameter, series: [
-        line(ig ? 'camera (5 s mean)' : 'physical (5 s mean)', cam, INK),
-        line('IG-028 (5 s mean)', ig, IG, { dashed: true }),
-        line('twin free', tw.diameter, TWIN_FREE),
-        line('twin synced', tw.diameterSync, TWIN_SYNC, { dashed: true }),
-      ] },
-    ].map((panel) => ({ ...panel, series: panel.series.filter(Boolean) })).filter((panel) => panel.series.length)
-  }, [session, t, tw])
+  // Charts declared in twin/charts (build_reaction_dashboard). The table compares, per chart, the first trace
+  // with role "physical" against the first with role "twin", before smoothing.
+  const panels = useMemo(() => buildPanels(spec, session.columns, { needData: true, t }).map((panel) => {
+    const role = (name) => panel.series.find((item) => item.role === name)?.source
+    return { ...panel, id: panel.title, phys: role('physical'), twin: role('twin') }
+  }), [spec, session, t])
 
   const bands = useMemo(() => faults.map((f, i) => ({ t0: f.t0, t1: f.t1, color: faultColor(f.kind, i), label: f.kind })), [faults])
   const plain = useMemo(() => bands.map(({ label, ...band }) => band), [bands])
@@ -143,7 +90,7 @@ export default function FailureReaction({ session, cut, trimmed, cursor, follow,
   const range = trimmed ? [cut.t0, cut.t1] : null
 
   return (
-    <section className="playback-section reaction-section">
+    <section className="playback-section reaction-section" data-section="Failure Reaction">
       {header}
       <div className="reaction-faults">
         <button type="button" className="playback-pill" onClick={all}>All faults</button>

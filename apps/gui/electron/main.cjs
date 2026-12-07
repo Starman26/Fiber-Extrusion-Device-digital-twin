@@ -19,7 +19,7 @@ const createWindow = (url) => {
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#f3f3f4',
+      color: '#ffffff',
       symbolColor: '#3a3a3a',
       height: 24
     },

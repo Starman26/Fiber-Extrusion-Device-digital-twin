@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { cloud, downloadExperiment, listExperiments } from '../experiments.js'
+import AsciiWaves from './AsciiWaves.jsx'
+import AsciiRipple from './AsciiRipple.jsx'
+import { cloud, cloudId, downloadExperiment, listExperiments, renameExperiment } from '../experiments.js'
+import { useProjectName } from '../projectName.js'
 
 function formatWhen(value) {
   const date = new Date(value)
@@ -19,13 +22,24 @@ export function ExperimentLibrary({ onOpen }) {
   const [opening, setOpening] = useState('')
   const [saving, setSaving] = useState('')
   const [message, setMessage] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [unreachable, setUnreachable] = useState(false)
+  const projectName = useProjectName()
+  const [repo, setRepo] = useState(undefined)
+
+  // Git repository of the open project (undefined while reading, null without git, '' with no remote)
+  useEffect(() => {
+    let cancel = false
+    fetch('/api/project').then((r) => r.json()).then((data) => { if (!cancel && data?.ok) setRepo(data.repo ?? null) }).catch(() => {})
+    return () => { cancel = true }
+  }, [])
 
   useEffect(() => {
     if (!cloud) return undefined
     let cancel = false
     listExperiments()
       .then((next) => { if (!cancel) setRows(next) })
-      .catch((error) => { if (!cancel) { setRows([]); setMessage(error.message) } })
+      .catch((error) => { if (!cancel) { setRows([]); setUnreachable(true); setMessage(error.message) } })
     return () => { cancel = true }
   }, [])
 
@@ -70,8 +84,34 @@ export function ExperimentLibrary({ onOpen }) {
     }
   }
 
+  const commitRename = async () => {
+    if (!editing) return
+    const { id, value } = editing
+    setEditing(null)
+    const row = rows?.find((item) => item.id === id)
+    const name = value.trim()
+    if (!row || !name || name === row.name) return
+    setRows((current) => current.map((item) => (item.id === id ? { ...item, name } : item)))
+    setMessage('')
+    try {
+      await renameExperiment(id, name)
+    } catch (error) {
+      setRows((current) => current.map((item) => (item.id === id ? { ...item, name: row.name } : item)))
+      setMessage(error.message)
+    }
+  }
+
+  const meta = (row) => (
+    <span className="playback-library-meta">
+      {[formatWhen(row.created_at), formatSpan(row.duration_s), row.filename].filter(Boolean).join(' · ')}
+    </span>
+  )
+
   return (
     <div className="playback-library">
+      <AsciiWaves />
+      <AsciiRipple />
+      <h1 className="playback-welcome">Welcome to Digital Twin Modeler <span><i>@{projectName ?? ''}</i></span></h1>
       <label className="playback-search">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
@@ -84,23 +124,54 @@ export function ExperimentLibrary({ onOpen }) {
           onChange={(event) => setQuery(event.target.value)}
         />
       </label>
+      {message && <p className="playback-library-alert" role="alert">{message}</p>}
       <div className="playback-library-list">
         {rows === null && <p className="playback-library-status">Loading…</p>}
         {rows?.length === 0 && <p className="playback-library-status">No experiments yet.</p>}
         {rows?.length > 0 && shown.length === 0 && <p className="playback-library-status">No matches.</p>}
         {shown.map((row) => (
-          <div key={row.id} className="playback-library-row">
+          <div key={row.id} className={`playback-library-row ${editing?.id === row.id ? 'editing' : ''}`}>
+            {editing?.id === row.id ? (
+              <div className="playback-library-item">
+                <input
+                  className="playback-library-rename"
+                  value={editing.value}
+                  aria-label="Experiment name"
+                  autoFocus
+                  onFocus={(event) => event.target.select()}
+                  onChange={(event) => setEditing({ id: row.id, value: event.target.value })}
+                  onBlur={commitRename}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') commitRename()
+                    if (event.key === 'Escape') setEditing(null)
+                  }}
+                />
+                {meta(row)}
+                {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="playback-library-item"
+                disabled={opening === row.id}
+                onClick={() => openRow(row)}
+              >
+                <span className="playback-library-name">{row.name}</span>
+                {opening === row.id ? <span className="playback-library-meta">Opening…</span> : meta(row)}
+                {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+              </button>
+            )}
             <button
               type="button"
-              className="playback-library-item"
-              disabled={opening === row.id}
-              onClick={() => openRow(row)}
+              className="playback-library-download playback-library-edit"
+              aria-label={`Rename ${row.name}`}
+              title="Rename"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setEditing({ id: row.id, value: row.name })}
             >
-              <span className="playback-library-name">{row.name}</span>
-              <span className="playback-library-meta">
-                {[formatWhen(row.created_at), formatSpan(row.duration_s), row.filename].filter(Boolean).join(' · ')}
-              </span>
-              {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M10.6 2.9 13.1 5.4 6 12.5 3 13l.5-3z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+              </svg>
             </button>
             <button
               type="button"
@@ -116,8 +187,17 @@ export function ExperimentLibrary({ onOpen }) {
             </button>
           </div>
         ))}
-        {message && <p className="playback-library-status">{message}</p>}
       </div>
+      <p className="playback-library-db">
+        <span title={`Supabase project ${cloudId}`}>
+          {rows === null ? 'Connecting to' : unreachable ? 'Not connected to' : 'Connected to'} <code>{cloudId}</code>
+        </span>
+        {repo !== undefined && (
+          <span title="Git repository of the open project">
+            {repo ? <>Repository <code>{repo}</code></> : repo === '' ? 'Local repository, no remote' : 'No git repository'}
+          </span>
+        )}
+      </p>
     </div>
   )
 }

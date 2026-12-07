@@ -1,14 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import LineChart from './LineChart.jsx'
-
-const BLUE = '#1f5fbf'
-const RED = '#c8322b'
-const GREEN = '#0f6e56'
-const PURPLE = '#7b3fa0'
-const CYAN = '#0e8a9c'
-const AMBER = '#d08a00'
-const INK = '#1a1a1a'
-const TWIN = '#7b3fa0'
+import { CodeIcon } from './CodeEditor.jsx'
+import { buildPanels, inView, isShadowed, specProblem } from '../chartSpec.js'
+import defaultCharts from '../defaultCharts.json'
 
 export const CHART_VIEWS = [
   { id: 'twin', label: 'Twin' },
@@ -17,6 +11,17 @@ export const CHART_VIEWS = [
   { id: 'failure', label: 'Failure' }, // same charts as Compare
 ]
 const VIEWS = CHART_VIEWS
+
+const VIEW_ICONS = {
+  // two overlapping copies
+  twin: 'M2.5 2.5h8v8h-8zM5.5 10.5v3h8v-8h-3',
+  // the machine on its feet
+  real: 'M2.5 3.5h11v8h-11zM5 11.5v2M11 11.5v2M5 6.5h6M8 6.5v2',
+  // two opposite arrows
+  compare: 'M2.5 5.5h10.5M10.5 3 13 5.5 10.5 8M13.5 10.5H3M5.5 8 3 10.5 5.5 13',
+  // warning triangle
+  failure: 'M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1',
+}
 
 function lowerBound(arr, x) {
   let lo = 0
@@ -29,15 +34,52 @@ function lowerBound(arr, x) {
   return lo
 }
 
-const pick = (series, ...names) => names.find((n) => series[n]) ?? null
+// Dashboards declared in twin/charts (GET /api/twin/charts): { twin, playback, reaction }. One copy for the whole
+// app: the one bundled with it is used until Python answers and when it fails; reloadCharts() after the file is edited.
+const chartStore = { specs: defaultCharts, error: '', machine: null, listeners: new Set() }
 
-const trace = (name, values, color, extra = {}) => (values ? { name, values, color, ...extra } : null)
-
-function inView(series, view) {
-  return (series || []).filter((item) => !item.views || item.views.includes(view))
+export async function reloadCharts(machine = chartStore.machine || 'mit') {
+  chartStore.machine = machine
+  try {
+    const response = await fetch(`/api/twin/charts?machine=${encodeURIComponent(machine)}`)
+    const body = await response.json()
+    if (!body?.ok) throw new Error(body?.error || `request failed (${response.status})`)
+    for (const name of Object.keys(defaultCharts)) {
+      const problem = specProblem(body.dashboards?.[name])
+      if (problem) throw new Error(`${name}: ${problem}`)
+    }
+    if (chartStore.machine !== machine) return
+    chartStore.specs = body.dashboards
+    chartStore.error = ''
+  } catch (e) {
+    chartStore.error = `Charts from twin/charts could not be loaded, showing the built-in ones: ${e.message}`
+  }
+  chartStore.listeners.forEach((listener) => listener())
 }
 
-export function useTwinCharts(data) {
+// machine: only the panel that picks the machine passes it
+export function useChartSpec(machine) {
+  const [, redraw] = useState(0)
+  useEffect(() => {
+    const listener = () => redraw((n) => n + 1)
+    chartStore.listeners.add(listener)
+    return () => { chartStore.listeners.delete(listener) }
+  }, [])
+  useEffect(() => {
+    if (machine ? chartStore.machine !== machine : chartStore.machine === null) reloadCharts(machine)
+  }, [machine])
+  return { specs: chartStore.specs, spec: chartStore.specs.twin, error: chartStore.error, reload: reloadCharts }
+}
+
+export function CodeButton({ open, onClick }) {
+  return (
+    <button type="button" className={`playback-pill chart-code-button${open ? ' active' : ''}`} onClick={onClick} aria-pressed={open} title="Add, remove or change the charts of this panel">
+      <CodeIcon /> Charts code
+    </button>
+  )
+}
+
+export function useTwinCharts(data, spec = defaultCharts.twin) {
   const [idx, setIdx] = useState(0)
   const [onTarget, setOnTarget] = useState(false)
 
@@ -53,89 +95,10 @@ export function useTwinCharts(data) {
   }, [dataKey])
 
   const jumpTo = (time) => setIdx(Math.min(n - 1, lowerBound(t, time)))
-  const shadowed = Boolean(pick(S, 'temperature_filtered_C_twin', 'spooler_rpm_twin', 'fiber_diameter_mm_twin', 'fiber_diameter_mm_sync'))
+  const shadowed = isShadowed(S)
+  const panels = useMemo(() => (data ? buildPanels(spec, S, { onTarget }) : []), [data, spec, onTarget])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  const panels = useMemo(() => {
-    if (!data) return []
-    const out = []
-    const temp = pick(S, 'temperature_filtered_C', 'measured_temperature')
-    const raw = pick(S, 'temperature_raw_C', 'temperature_raw')
-    const truth = pick(S, 'hot_end_temperature_C')
-    const tsp = pick(S, 'target_temperature_C', 'temperature_setpoint')
-    const hd = pick(S, 'heater_duty_pct', 'heater_duty')
-    const tTwin = pick(S, 'temperature_filtered_C_twin')
-    const tDutyTwin = pick(S, 'heater_duty_pct_twin')
-    const realTemp = shadowed ? ['real', 'compare'] : ['twin', 'compare']
-    const twinTemp = shadowed ? ['twin', 'compare'] : ['twin']
-    if (temp || tTwin) {
-      out.push({ title: 'Temperature', unit: '°C', unitRight: 'heater duty %', series: [
-        trace('raw', raw && S[raw], '#c9c9cf', { views: ['real'] }),
-        trace('hot-end (true)', truth && S[truth], '#c9c9cf', { views: ['real'] }),
-        trace('T filtered', temp && S[temp], INK, { views: realTemp }),
-        trace('twin', tTwin && S[tTwin], TWIN, { views: twinTemp }),
-        trace('setpoint', tsp && S[tsp], RED, { dashed: true, views: ['twin', 'real', 'compare'] }),
-        trace('heater duty', hd && S[hd], GREEN, { axis: 'right', views: shadowed ? ['real'] : ['twin'] }),
-        trace('twin duty', tDutyTwin && S[tDutyTwin], GREEN, { axis: 'right', views: ['twin'] }),
-      ].filter(Boolean) })
-    }
-    const rpm = pick(S, 'spooler_rpm', 'measured_rpm')
-    const rol = pick(S, 'spooler_rpm_open_loop')
-    const rsp = pick(S, 'motor_setpoint_rpm', 'rpm_setpoint')
-    const md = pick(S, 'spooler_duty_pct', 'motor_duty')
-    const rpmTwin = pick(S, 'spooler_rpm_twin')
-    const realRpm = shadowed ? ['real', 'compare'] : ['twin', 'compare']
-    if (rpm || rol || rpmTwin) {
-      out.push({ title: 'DC Spooling Motor', unit: 'rpm', unitRight: 'motor duty %', series: [
-        trace('spooler rpm', rpm && S[rpm], BLUE, { views: realRpm }),
-        trace('twin', rpmTwin && S[rpmTwin], TWIN, { views: ['twin', 'compare'] }),
-        trace('open loop rpm', rol && S[rol], PURPLE, { views: ['real'] }),
-        trace('setpoint', rsp && S[rsp], RED, { dashed: true, views: ['twin', 'real', 'compare'] }),
-        trace('duty', md && S[md], GREEN, { axis: 'right', views: shadowed ? ['real'] : ['twin'] }),
-      ].filter(Boolean) })
-    }
-    const feed = pick(S, 'extrusion_motor_rpm', 'feed_rpm')
-    const fan = pick(S, 'fan_duty_pct', 'fan_duty')
-    if (feed || fan) {
-      out.push({ title: 'Extrusion and fan', unit: 'rpm', unitRight: 'fan duty %', series: [
-        trace('extrusion rpm', feed && S[feed], '#b5179e', { views: ['twin', 'real', 'compare'] }),
-        trace('fan', fan && S[fan], CYAN, { axis: 'right', views: ['twin', 'real', 'compare'] }),
-      ].filter(Boolean) })
-    }
-    const dia = pick(S, 'diameter_mm', 'measured_diameter')
-    const dtrue = pick(S, 'fiber_diameter_mm')
-    const dsp = pick(S, 'target_diameter_mm', 'diameter_setpoint')
-    const free = pick(S, 'fiber_diameter_mm_twin')
-    const synced = pick(S, 'fiber_diameter_mm_sync')
-    if (dia || free || synced || S.ig_mm_mean_window) {
-      const src = dia ? S[dia] : null
-      const cnt = S.n_diameter
-      const samples = src ? src.map((v, i) => {
-        if (!Number.isFinite(v)) return null
-        const fresh = cnt ? (i === 0 || cnt[i] !== cnt[i - 1]) : (i === 0 || v !== src[i - 1])
-        if (!fresh) return null
-        if (onTarget && dsp) {
-          const target = S[dsp][i]
-          if (!Number.isFinite(target) || Math.abs(v - target) > 0.05) return null
-        }
-        return v
-      }) : null
-      const camLine = src ? src.map((v) => (Number.isFinite(v) && v > 0.05 ? v : null)) : null
-      const igAll = S.ig_mm_mean_window ? S.ig_mm_mean_window.map((v) => (Number.isFinite(v) && v > 0.1 ? v : null)) : null
-      const ig = igAll && igAll.some((v) => v !== null) ? igAll : null
-      out.push({ title: 'Diameter', unit: 'mm', series: [
-        trace('fiber (true)', dtrue && S[dtrue], '#c9c9cf', { views: ['real'] }),
-        trace('camera', camLine, INK, { views: ['real', 'compare'] }),
-        trace('IG-028 (extra)', ig, '#0e8a9c', { dashed: true, views: ['real', 'compare'] }),
-        trace('twin (inputs only)', free && S[free], AMBER, { views: synced ? ['twin'] : ['twin', 'compare'] }),
-        trace('twin (synced to camera)', synced && S[synced], TWIN, { views: ['twin', 'compare'] }),
-        trace('camera samples', samples, BLUE, { kind: 'points', views: ['real'] }),
-        trace('target', dsp && S[dsp], RED, { dashed: true, views: ['twin', 'real', 'compare'] }),
-      ].filter(Boolean) })
-    }
-    return out
-  }, [data, onTarget, shadowed])  // eslint-disable-line react-hooks/exhaustive-deps
-
-  return { t, idx, setIdx, jumpTo, onTarget, setOnTarget, panels, shadowed }
+  return { t, idx, setIdx, jumpTo, onTarget, setOnTarget, panels, shadowed, spec }
 }
 
 function SectionTitle({ open, onToggle, children }) {
@@ -161,6 +124,11 @@ export function ViewSwitch({ view, onChange, views = VIEWS }) {
         </svg>
       </button>
       <button type="button" className="twin-view-label" onClick={() => go(1)} aria-label={`Chart view ${current.label}. Next view`}>
+        {VIEW_ICONS[current.id] && (
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d={VIEW_ICONS[current.id]} fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        )}
         {current.label}
       </button>
       <button type="button" className="twin-view-chevron" aria-label="Next chart view" onClick={() => go(1)}>
@@ -172,7 +140,7 @@ export function ViewSwitch({ view, onChange, views = VIEWS }) {
   )
 }
 
-function usePlotHeight(ref, active) {
+export function usePlotHeight(ref, active) {
   const [height, setHeight] = useState(220)
   useEffect(() => {
     if (!active) return undefined
@@ -200,7 +168,7 @@ function usePlotHeight(ref, active) {
 
 function Slot({ title, unit }) {
   return (
-    <figure className="chart">
+    <figure className="chart" data-chart={title}>
       <figcaption className="chart-head">
         <span className="chart-title">{title}{unit ? <span className="chart-unit"> ({unit})</span> : null}</span>
       </figcaption>
@@ -223,8 +191,8 @@ function ChartPanel({ panel, slot, t, viewRange, idx, height, onTarget, setOnTar
         cursorIndex={idx}
         height={height}
         onSeek={onSeek}
-        tools={panel.title === 'Diameter' && panel.series.some((item) => item.name === 'camera samples') ? (
-          <button type="button" className={`replay-pill ${onTarget ? 'active' : ''}`} title="Camera samples within 0.05 mm of the target" onClick={() => setOnTarget((v) => !v)}>
+        tools={setOnTarget && panel.series.some((item) => item.near) ? (
+          <button type="button" className={`replay-pill ${onTarget ? 'active' : ''}`} title="Only the samples close to the target" onClick={() => setOnTarget((v) => !v)}>
             On target
           </button>
         ) : null}
@@ -234,9 +202,18 @@ function ChartPanel({ panel, slot, t, viewRange, idx, height, onTarget, setOnTar
   return slot ? <Slot title={slot[0]} unit={slot[1]} /> : null
 }
 
+// A row declared without charts: the skeleton a new project starts from (dtm new). Charts are added in its code.
+export function ChartsWanted({ file }) {
+  return (
+    <div className="charts-wanted">
+      <span>No charts in this row yet. Add one with <b>Charts code</b> ({file}): a <code>Chart</code> with its <code>Trace</code>s, then save.</span>
+    </div>
+  )
+}
+
 function Section({ title, open, onToggle, extra = null, draw = false, children }) {
   return (
-    <section className={`playback-section${draw ? ' playback-draw' : ''}${open ? '' : ' collapsed'}`}>
+    <section className={`playback-section${draw ? ' playback-draw' : ''}${open ? '' : ' collapsed'}`} data-section={title}>
       <div className="playback-analysis-row">
         <SectionTitle open={open} onToggle={onToggle}>{title}</SectionTitle>
         {extra}
@@ -246,78 +223,66 @@ function Section({ title, open, onToggle, extra = null, draw = false, children }
   )
 }
 
-export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot = null, view: picked = 'twin', onView }) {
+// One row of the dashboard. A lone chart that the panel replaces by its own plot in some views (the heat map) takes
+// the full width; the others share a row.
+function ChartSection({ section, shown, view, empty, plot, extra, r, viewRange }) {
+  const { t, idx, jumpTo, onTarget, setOnTarget } = r
+  const [open, setOpen] = useState(true)
+  const ref = useRef(null)
+  const wide = section.charts.length === 1 && Object.keys(section.charts[0].replace || {}).length > 0
+  const replaced = wide && section.charts[0].replace[view]
+  const height = usePlotHeight(ref, open && !replaced)
+  const panel = (chart) => (
+    <ChartPanel panel={shown[chart.title]} slot={empty ? [chart.title, chart.unit] : null} t={t} viewRange={viewRange} idx={idx}
+      height={height} onTarget={onTarget} setOnTarget={setOnTarget} onSeek={jumpTo} />
+  )
+  const blank = <div className="heat"><div className="heat-plot twin-slot-plot" /></div>
+  let body
+  if (!section.charts.length) body = <ChartsWanted file="twin/charts/twin_panel.py" />
+  else if (replaced) body = plot || blank
+  else if (wide) body = shown[section.charts[0].title] ? <div className="playback-line" ref={ref}>{panel(section.charts[0])}</div> : blank
+  else {
+    body = (
+      <div className="playback-row" ref={ref}>
+        {section.charts.map((chart) => ((shown[chart.title] || empty) ? <div className="playback-line" key={chart.title}>{panel(chart)}</div> : null))}
+      </div>
+    )
+  }
+  return (
+    <Section title={section.title} open={open} onToggle={() => setOpen((value) => !value)} extra={extra} draw={!wide}>
+      {body}
+    </Section>
+  )
+}
+
+export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot = null, view: picked = 'twin', onView, hideSwitch = false, onCode = null, codeOpen = false, notice = '' }) {
   const view = picked === 'failure' ? 'compare' : picked
-  const { t, idx, jumpTo, onTarget, setOnTarget, panels, shadowed } = r
+  const { panels, shadowed, spec } = r
   const setView = onView || (() => {})
-  const [tempOpen, setTempOpen] = useState(true)
-  const [actOpen, setActOpen] = useState(true)
-  const [feedOpen, setFeedOpen] = useState(true)
-  const actRef = useRef(null)
-  const feedRef = useRef(null)
-  const tempRef = useRef(null)
-  const shown = useMemo(() => panels.map((panel) => {
+  const shown = useMemo(() => Object.fromEntries(panels.map((panel) => {
     const series = inView(panel.series, view)
-    return series.length ? { ...panel, series } : null
-  }), [panels, view])
-  const byTitle = Object.fromEntries(shown.filter(Boolean).map((panel) => [panel.title, panel]))
-  const spooler = byTitle['DC Spooling Motor']
-  const extrusion = byTitle['Extrusion and fan']
-  const diameter = byTitle.Diameter
-  const temperature = byTitle.Temperature
+    return series.length ? [panel.title, { ...panel, series }] : null
+  }).filter(Boolean)), [panels, view])
   const empty = panels.length === 0
-  const compareTemp = view === 'compare'
   const tempPlot = view === 'twin'
     ? (twinHeatPlot || (shadowed ? null : heatPlot))
     : view === 'real'
       ? (shadowed ? heatPlot : null)
       : null
-  const actH = usePlotHeight(actRef, actOpen)
-  const feedH = usePlotHeight(feedRef, feedOpen)
-  const tempH = usePlotHeight(tempRef, tempOpen && compareTemp)
-  const chart = (panel, height, slot) => (
-    (panel || (empty && slot)) ? (
-      <div className="playback-line">
-        <ChartPanel panel={panel} slot={slot} t={t} viewRange={viewRange} idx={idx} height={height} onTarget={onTarget} setOnTarget={setOnTarget} onSeek={jumpTo} />
-      </div>
-    ) : null
+  const tools = (
+    <>
+      {onCode && <CodeButton open={codeOpen} onClick={onCode} />}
+      {hideSwitch ? null : <ViewSwitch view={picked} onChange={setView} />}
+    </>
   )
 
   return (
-    <div className="playback-scroll">
-      <Section
-        title="Temperature Analysis"
-        open={tempOpen}
-        onToggle={() => setTempOpen((value) => !value)}
-        extra={<ViewSwitch view={picked} onChange={setView} />}
-      >
-        {compareTemp ? (
-          temperature ? (
-            <div className="playback-line" ref={tempRef}>
-              <ChartPanel panel={temperature} t={t} viewRange={viewRange} idx={idx} height={tempH} onSeek={jumpTo} />
-            </div>
-          ) : (
-            <div className="heat"><div className="heat-plot twin-slot-plot" /></div>
-          )
-        ) : (
-          tempPlot || (
-            <div className="heat">
-              <div className="heat-plot twin-slot-plot" />
-            </div>
-          )
-        )}
-      </Section>
-      <Section title="Actuator Analysis" open={actOpen} onToggle={() => setActOpen((value) => !value)} draw>
-        <div className="playback-row" ref={actRef}>
-          {chart(diameter, actH, ['Diameter', 'mm'])}
-          {chart(spooler, actH, ['DC Spooling Motor', 'rpm'])}
-        </div>
-      </Section>
-      <Section title="Extrusion Analysis" open={feedOpen} onToggle={() => setFeedOpen((value) => !value)} draw>
-        <div className="playback-row" ref={feedRef}>
-          {chart(extrusion, feedH, ['Extrusion and fan', 'rpm'])}
-        </div>
-      </Section>
+    <div className="playback-scroll" data-board="twin">
+      {notice && <p className="refresh-error">{notice}</p>}
+      {(spec?.sections || []).map((section, i) => (
+        <ChartSection key={section.title} section={section} shown={shown} view={view} empty={empty} plot={tempPlot}
+          extra={i === 0 ? tools : null} r={r} viewRange={viewRange} />
+      ))}
     </div>
   )
 }

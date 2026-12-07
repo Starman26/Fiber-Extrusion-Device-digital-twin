@@ -21,6 +21,46 @@ const ALIASES = {
   fanCmd: ['fan_duty_pct', 'fan_duty'],
 }
 
+// Twin measurements a run can carry, by run type. FrED + twin ('shadow') runs add <column>_twin (free twin) and
+// <column>_sync (synced twin, observers) next to the device columns; twin-alone runs write the model outputs under
+// the device names. Shown in the App title bar next to the twin version.
+const SHADOW_MEASUREMENTS = [
+  ['Temperature · free twin', 'temperature_filtered_C_twin'],
+  ['Heater duty · free twin', 'heater_duty_pct_twin'],
+  ['Spool rpm · free twin', 'spooler_rpm_twin'],
+  ['Spool duty · free twin', 'spooler_duty_pct_twin'],
+  ['Diameter · free twin', 'fiber_diameter_mm_twin'],
+  ['Temperature · synced', 'temperature_filtered_C_sync'],
+  ['Spool rpm · synced', 'spooler_rpm_sync'],
+  ['Diameter · synced', 'fiber_diameter_mm_sync'],
+  ['Diameter level k_sync', 'k_sync'],
+  ['Residual camera − twin', 'residual_mm'],
+  ['Heater gain K2 · observer', 'heater_K2_sync'],
+  ['Motor gain K · observer', 'motor_K_sync'],
+]
+const ALONE_MEASUREMENTS = [
+  ['Temperature', 'temperature_filtered_C'],
+  ['Hot-end temperature', 'hot_end_temperature_C'],
+  ['Heater duty', 'heater_duty_pct'],
+  ['Spool rpm', 'spooler_rpm'],
+  ['Spool duty', 'spooler_duty_pct'],
+  ['Diameter', 'fiber_diameter_mm'],
+  ['Filament temperature', 'filament_temperature_C'],
+  ['Feed / take-up speed', 'take_up_speed_mm_s'],
+  ['Health index', 'HI'],
+]
+
+function twinInfo(header, columns, firstText) {
+  const version = firstText('twin_version') || null
+  const runType = firstText('twin_run') || null
+  const has = (name) => columns[header.indexOf(name)]?.some(Number.isFinite)
+  const list = runType === 'alone' ? ALONE_MEASUREMENTS : SHADOW_MEASUREMENTS
+  const measurements = list.filter(([, name]) => header.includes(name) && has(name)).map(([label]) => label)
+  if (firstText('fault_twin')) measurements.push('Faults injected in the twin')
+  if (!version && !runType && !measurements.length) return null // plain device session
+  return { version, run: runType || (measurements.length ? 'shadow' : null), measurements }
+}
+
 // Twin columns (runs saved from the Digital Twin tab)
 const TWIN = {
   temperature: ['temperature_filtered_C_twin'],
@@ -190,6 +230,7 @@ export function parseSessionCsv(text) {
   const fan = []
   const fanCmd = []
   const readoutValues = READOUT.map(() => [])
+  const columns = header.map(() => [])   // every column as numbers, for the charts declared in twin/charts
   let nTemp = 0
   for (let r = 1; r < lines.length; r++) {
     const cells = splitCsv(lines[r])
@@ -198,6 +239,7 @@ export function parseSessionCsv(text) {
     const rawV = num(cells[iRaw])
     const filteredV = num(cells[iFiltered])
     t.push(time)
+    for (let c = 0; c < header.length; c++) columns[c].push(num(cells[c]))
     raw.push(rawV)
     filtered.push(filteredV)
     setpoint.push(num(cells[iSet]))
@@ -223,9 +265,20 @@ export function parseSessionCsv(text) {
   // twin is null for plain device sessions
   const twinFound = Object.entries(twinValues).filter(([, values]) => values.some(Number.isFinite))
   const twin = twinFound.length ? Object.fromEntries(twinFound) : null
+  const firstText = (name) => {
+    const i = header.indexOf(name)
+    if (i < 0) return ''
+    for (let r = 1; r < lines.length; r++) {
+      const value = String(splitCsv(lines[r])[i] ?? '').trim()
+      if (value) return value
+    }
+    return ''
+  }
   const faults = iFault >= 0 ? faultWindows(t, faultNames) : []
   return {
     twin,
+    twinRun: twinInfo(header, columns, firstText),
+    columns: Object.fromEntries(header.map((name, c) => [name, columns[c]]).filter(([name, values]) => name && values.some(Number.isFinite))),
     faults: faults.length ? faults : null,
     t, raw, filtered, setpoint, duty,
     diameter: hold(diameter),

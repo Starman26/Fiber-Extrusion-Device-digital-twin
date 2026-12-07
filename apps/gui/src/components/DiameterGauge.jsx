@@ -299,7 +299,9 @@ export default function DiameterGauge({ session, cursor, onSeek, source: sourceP
             }}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.2 3.1h11.6l-4.2 5v4.3l-3.2-1.5V8.1z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+              {/* adjustment sliders */}
+              <path d="M2 5h6.2M11.8 5H14M2 11h2.2M7.8 11H14" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+              <path d="M8.2 5a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M4.2 11a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0" fill="none" stroke="currentColor" strokeWidth="1.3" />
             </svg>
           </button>
           {filterOpen && (

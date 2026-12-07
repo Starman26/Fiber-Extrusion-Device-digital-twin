@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 const MIN_SPAN = 0.2
 
@@ -91,7 +92,8 @@ function StampField({ label, value, onCommit }) {
   )
 }
 
-export default function RangeCutter({ min, max, start, end, head, onChange, actions = null, open = true, onToggle = null }) {
+export default function RangeCutter({ min, max, start, end, head, onChange, actions = null, open = true, onToggle = null, fieldsSlot = null, hideFields = false }) {
+  // Start/End fields: in the cutter, in another element (fieldsSlot), or not at all (hideFields)
   const trackRef = useRef(null)
   const drag = useRef(null)
   const span = Math.max(max - min, MIN_SPAN)
@@ -152,6 +154,15 @@ export default function RangeCutter({ min, max, start, end, head, onChange, acti
   const step = steps.find((item) => item >= rough) ?? 3600
   for (let t = Math.ceil(min / step) * step; t <= max - step * 0.25; t += step) ticks.push(t)
 
+  const stampFields = (
+    <>
+      <StampField label="Start" value={start} onCommit={(value) => emit(value, end, head)} />
+      <button type="button" className="cutter-mark" title="Set start to the marker" aria-label="Set start to the marker" onClick={() => emit(head, end, head)}>[</button>
+      <StampField label="End" value={end} onCommit={(value) => emit(start, value, head)} />
+      <button type="button" className="cutter-mark" title="Set end to the marker" aria-label="Set end to the marker" onClick={() => emit(start, head, head)}>]</button>
+    </>
+  )
+
   return (
     <div className={`cutter${open ? '' : ' collapsed'}`}>
       {open && (
@@ -192,14 +203,8 @@ export default function RangeCutter({ min, max, start, end, head, onChange, acti
             </svg>
           </button>
         )}
-        {open && (
-          <>
-            <StampField label="Start" value={start} onCommit={(value) => emit(value, end, head)} />
-            <button type="button" className="cutter-mark" title="Set start to the marker" aria-label="Set start to the marker" onClick={() => emit(head, end, head)}>[</button>
-            <StampField label="End" value={end} onCommit={(value) => emit(start, value, head)} />
-            <button type="button" className="cutter-mark" title="Set end to the marker" aria-label="Set end to the marker" onClick={() => emit(start, head, head)}>]</button>
-          </>
-        )}
+        {open && !hideFields && !fieldsSlot && stampFields}
+        {!hideFields && fieldsSlot && createPortal(<span className="cutter-fields-inline">{stampFields}</span>, fieldsSlot)}
         {actions}
         <div className="cutter-duration">
           <span>Duration</span>

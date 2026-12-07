@@ -243,7 +243,7 @@ export default function LineChart({ title, unit, unitRight = '', t, series, heig
   ))
 
   return (
-    <figure className="chart">
+    <figure className="chart" data-chart={title}>
       <figcaption className="chart-head">
         <span className="chart-title">{title}{unit ? <span className="chart-unit"> ({unit})</span> : null}{tools}</span>
         <span className="chart-legend">

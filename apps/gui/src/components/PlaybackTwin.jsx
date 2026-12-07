@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import DiameterGauge from './DiameterGauge.jsx'
 import RangeCutter from './RangeCutter.jsx'
 import TemperatureHeatmap, { sessionStats } from './TemperatureHeatmap.jsx'
-import TwinCharts, { CHART_VIEWS, useTwinCharts } from './TwinCharts.jsx'
+import TwinCharts, { CHART_VIEWS, CodeButton, useChartSpec, useTwinCharts } from './TwinCharts.jsx'
+import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
+import ChartFocus from './ChartFocus.jsx'
 import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFred, startLive } from '../liveTwin.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
+import { fetchTwinVersion } from '../twinVersion.js'
 
 const MODES = [['closed', 'Close loop'], ['open', 'Open loop'], ['off', 'Off']]
 
@@ -27,6 +31,7 @@ const RUN_INPUTS = new Set(CHANGEABLE.map(([key]) => key))
 const FLUSH_MS = 250
 const APPLY_DELAY_MS = 500 // debounce before sending edits
 const FRED_KEY = 'fredTarget'
+const SETUP_KEY = 'playback-twin-setup'
 
 // "host", "host:port" or a session CSV path to replay
 function fredRequest(target) {
@@ -706,7 +711,7 @@ function FiberPhase({ data, canLabel, note, onPhase }) {
   )
 }
 
-// Same as twin/faults/catalog.py. Last field: physical support (fred-device-mod/twin_faults.py)
+// Same as twin/faults/catalog.py. Last field: physical support (apps/fred3/python/twin/faults.py)
 const FAULT_CATALOG = [
   ['heater_degraded', 'Thermal', 'Heater degraded (60 % power)', true],
   ['thermistor_drift', 'Thermal', 'Temperature sensor drift (+8 °C)', true],
@@ -781,11 +786,13 @@ function FailurePanel({ queue, note, canPhysical, physicalWhy, now, onSend, onCa
 }
 
 // Simulator runs only, FrED runs already have a CSV in outputs/
-function snapshotCsv(snap) {
+// twin_version / twin_run: which model made the run (twin/versions.json), read back by sessionCsv.js
+function snapshotCsv(snap, version) {
   const keys = Object.keys(snap.series || {}).filter((key) => key !== 't_s' && key !== 't')
   const cell = (v) => (v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? '' : String(v))
-  const lines = [['t_s', ...keys].join(',')]
-  for (let i = 0; i < snap.t.length; i += 1) lines.push([cell(snap.t[i]), ...keys.map((key) => cell(snap.series[key][i]))].join(','))
+  const tag = [version ? `v${version}` : '', 'alone']
+  const lines = [['t_s', ...keys, 'twin_version', 'twin_run'].join(',')]
+  for (let i = 0; i < snap.t.length; i += 1) lines.push([cell(snap.t[i]), ...keys.map((key) => cell(snap.series[key][i])), ...tag].join(','))
   return lines.join('\n') + '\n'
 }
 
@@ -808,7 +815,7 @@ function SaveRunDialog({ ask, onClose }) {
     setError('')
     try {
       setBusy(fred ? 'Reading the run file…' : 'Preparing the CSV…')
-      const text = fred ? await runFileText(ask.file) : snapshotCsv(ask.snap)
+      const text = fred ? await runFileText(ask.file) : snapshotCsv(ask.snap, ask.version)
       setBusy('Uploading to the database…')
       const already = await findExperiment(text)
       if (!already) {
@@ -886,7 +893,12 @@ function Pid({ children }) {
   )
 }
 
+const TWIN_READOUT_KEY = 'twin-readout'
+
 function TwinReadout({ data, idx }) {
+  const [shown, setShown] = useState(() => {
+    try { return localStorage.getItem(TWIN_READOUT_KEY) !== 'hidden' } catch { return true }
+  })
   const at = (name) => {
     const values = data?.series?.[name]
     if (!values?.length) return NaN
@@ -905,20 +917,37 @@ function TwinReadout({ data, idx }) {
     { name: 'Temperature device / twin', value: `${fmt(at('temperature_filtered_C'), 1)} / ${fmt(at('temperature_filtered_C_twin'), 1)}`, unit: '°C' },
     { name: 'Spool device / twin', value: `${fmt(at('spooler_rpm'), 1)} / ${fmt(at('spooler_rpm_twin'), 1)}`, unit: 'rpm' },
   ]
+  const toggle = () => {
+    setShown(!shown)
+    try { localStorage.setItem(TWIN_READOUT_KEY, shown ? 'hidden' : 'shown') } catch { /* private mode */ }
+  }
+  const label = shown ? 'Hide variables' : 'Show variables'
+  // Same eye toggle as the App view's variable shelf
   return (
-    <div className="playback-shelf" aria-label="Variables at the selected point">
-      {items.map((item) => (
-        <span key={item.name} className="playback-var">
-          <span className="playback-var-name">{item.name}</span>
-          <strong>{item.value}</strong>
-          {item.unit ? <span className="playback-var-unit">{item.unit}</span> : null}
-        </span>
-      ))}
+    <div className={`playback-shelf-row${shown ? '' : ' off'}`}>
+      <button type="button" className="playback-shelf-eye" onClick={toggle} aria-pressed={shown} aria-label={label} title={label}>
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M1.5 8S3.8 3.8 8 3.8 14.5 8 14.5 8 12.2 12.2 8 12.2 1.5 8 1.5 8z" />
+          <circle cx="8" cy="8" r="2" />
+          {shown ? null : <path d="M2.5 13.5 13.5 2.5" />}
+        </svg>
+      </button>
+      {shown ? (
+        <div className="playback-shelf" aria-label="Variables at the selected point">
+          {items.map((item) => (
+            <span key={item.name} className="playback-var">
+              <span className="playback-var-name">{item.name}</span>
+              <strong>{item.value}</strong>
+              {item.unit ? <span className="playback-var-unit">{item.unit}</span> : null}
+            </span>
+          ))}
+        </div>
+      ) : <span className="playback-shelf-hint">Variables hidden</span>}
     </div>
   )
 }
 
-export default function PlaybackTwin() {
+export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null }) {
   const [form, setForm] = useState(DEFAULTS)
   const [changes, setChanges] = useState([])
   const [draft, setDraft] = useState({ t: '', key: '', value: '', label: '' })
@@ -938,9 +967,20 @@ export default function PlaybackTwin() {
   const phaseWait = useRef(null)
   const [faultQueue, setFaultQueue] = useState([])
   const [faultNote, setFaultNote] = useState(null)
-  const [chartView, setChartView] = useState('twin')
   const [dockOpen, setDockOpen] = useState(true)
-  const r = useTwinCharts(data)
+  const [setupOpen, setSetupOpen] = useState(() => { try { return localStorage.getItem(SETUP_KEY) !== 'collapsed' } catch { return true } })
+  const toggleSetup = () => {
+    const next = !setupOpen
+    setSetupOpen(next)
+    try { localStorage.setItem(SETUP_KEY, next ? 'open' : 'collapsed') } catch { /* private mode */ }
+  }
+  // An error is only readable in the extended view
+  useEffect(() => { if (error) setSetupOpen(true) }, [error])
+  const charts = useChartSpec(form.machine)
+  const [chartCode, setChartCode] = useState(false)
+  const [chartCodeOpened, setChartCodeOpened] = useState(false) // stays mounted so unsaved edits survive closing it
+  const [chartFocus, setChartFocus] = useState(null) // chart the code cursor is in
+  const r = useTwinCharts(data, charts.spec)
   const viewTitle = CHART_VIEWS.find((item) => item.id === chartView)?.label || 'Physical Device'
   const num = (value) => (String(value).trim() === '' ? null : Number(value))
   const liveRef = useRef(null)
@@ -1119,7 +1159,7 @@ export default function PlaybackTwin() {
       if (live.file) deleteRunFile(live.file).catch(() => {}) // no rows received
       return
     }
-    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.t.length, durationS: snap.duration, snap, stamp: new Date() })
+    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.t.length, durationS: snap.duration, snap, stamp: new Date(), version: live.version })
   }
 
   const clearTwin = () => {
@@ -1147,6 +1187,8 @@ export default function PlaybackTwin() {
     liveRef.current = live
     nRef.current = 0
     setData(null)
+    // model version of this run; also registers a new one if the twin code changed since the last run
+    fetchTwinVersion().then((version) => { live.version = version })
     const source = liveEvents(id)
     live.source = source
     source.onmessage = (event) => {
@@ -1269,8 +1311,18 @@ export default function PlaybackTwin() {
     }
   }
 
+  const chartDrawer = (
+    <CodeDrawer open={chartCode} storageKey="chart-code-width-twin">
+      <CodeEditor file="charts" onFocusChart={setChartFocus} onSaved={() => charts.reload()} onClose={() => setChartCode(false)} />
+    </CodeDrawer>
+  )
+
   return (
     <div className="playback-twin with-gauge">
+      {barSlot && createPortal(
+        <CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />,
+        barSlot,
+      )}
       <div className="playback-twin-stage">
       <div className="playback-twin-body">
       <DiameterGauge
@@ -1280,10 +1332,13 @@ export default function PlaybackTwin() {
         onSeek={(time) => onCut({ start: cut.t0, end: cut.t1, head: time })}
       />
       <div className="playback-twin-main">
+        <ChartFocus board="twin" focus={chartCode ? chartFocus : null} />
         <TwinCharts
           r={r}
           view={chartView}
           onView={setChartView}
+          hideSwitch
+          notice={charts.error}
           viewRange={[cut.t0, cut.t1]}
           heatPlot={heat && heatColor ? (
             <TemperatureHeatmap
@@ -1312,6 +1367,7 @@ export default function PlaybackTwin() {
         />
       </div>
       </div>
+      <TwinReadout data={data} idx={statusIdx} />
       <footer className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`}>
         <RangeCutter
           min={tMin}
@@ -1322,6 +1378,9 @@ export default function PlaybackTwin() {
           onChange={onCut}
           open={dockOpen}
           onToggle={() => setDockOpen((value) => !value)}
+          // Start/End only for the twin alone, next to the view selector; a connected FrED runs live, nothing to cut
+          fieldsSlot={rangeSlot}
+          hideFields={fredOn}
           actions={(
             <div className="playback-dock-actions">
               <button type="button" className="playback-pill playback-play" onClick={run} aria-pressed={running}>
@@ -1340,9 +1399,19 @@ export default function PlaybackTwin() {
           )}
         />
       </footer>
-      <TwinReadout data={data} idx={statusIdx} />
       </div>
-      <aside className="playback-twin-setup gui-form">
+      {/* Charts code: in the page's own slot (right of everything, from the selector bar down) when given */}
+      {chartCodeOpened && (codeSlot ? createPortal(chartDrawer, codeSlot) : chartDrawer)}
+      <aside className={`playback-twin-setup gui-form${setupOpen ? '' : ' collapsed'}`}>
+          {!setupOpen && (
+            <button type="button" className="setup-rail" aria-expanded={false} aria-label="Expand setup panel" title="Expand setup panel" onClick={toggleSetup}>
+              <svg className="group-chevron prev" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="setup-rail-title">{viewTitle}</span>
+              {fredOn && <span className="setup-rail-live">Live</span>}
+            </button>
+          )}
           {error && <p className="refresh-error playback-twin-error">{error}</p>}
           {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
           <section className="gui-block">
@@ -1366,25 +1435,33 @@ export default function PlaybackTwin() {
               )}
               <button
                 type="button"
-                className={`playback-pill${fredOn ? ' active' : ''}`}
+                className={`playback-pill setup-connect${fredOn ? ' active' : ''}`}
                 aria-pressed={fredOn}
+                aria-label={fredOn ? 'Disconnect' : 'Connect'}
+                title={fredOn ? 'Disconnect' : 'Connect'}
                 disabled={!fredOn && running}
                 onClick={fredOn ? disconnectFred : connectFred}
               >
-                {fredOn ? 'Disconnect' : 'Connect'}
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M1.8 6.2a9 9 0 0 1 12.4 0M4.2 8.8a5.5 5.5 0 0 1 7.6 0M6.5 11.3a2.2 2.2 0 0 1 3 0M8 13.4v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {!fredOn && (
+                <input
+                  className="field-input setup-target"
+                  value={fredTarget}
+                  placeholder="Pi IP or session CSV"
+                  aria-label="Pi IP or session CSV"
+                  title="IP of the Raspberry Pi running the FrED 3.0 GUI with the twin (apps/fred3, port 5555), or the path of a session_<stamp>.csv to play it as if live"
+                  onChange={(e) => setFredTarget(e.target.value)}
+                />
+              )}
+              <button type="button" className="setup-fold" aria-expanded={true} aria-label="Collapse setup panel" title="Collapse setup panel" onClick={toggleSetup}>
+                <svg className="group-chevron" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
               </button>
             </div>
-            {!fredOn && (
-              <div className="gui-row">
-                <Num
-                  label="Pi IP or session CSV"
-                  value={fredTarget}
-                  onChange={setFredTarget}
-                  width="17rem"
-                  title="IP of the Raspberry Pi running fred-device-mod (port 5555), or the path of a session_<stamp>.csv to play it as if live"
-                />
-              </div>
-            )}
           </section>
           {fredOn && chartView === 'failure' && (
             <FailurePanel

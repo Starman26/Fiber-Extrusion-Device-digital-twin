@@ -5,6 +5,15 @@ const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 
 export const cloud = url && key ? createClient(url, key) : null
 
+// Supabase project id: the subdomain of https://<id>.supabase.co, or the host for a self-hosted URL
+export const cloudId = (() => {
+  if (!cloud) return ''
+  try {
+    const host = new URL(url).hostname
+    return host.endsWith('.supabase.co') ? host.split('.')[0] : host
+  } catch { return '' }
+})()
+
 const columns = 'id,name,notes,filename,created_at,duration_s,bytes,sample_count,storage_path,content_sha256'
 
 async function csvHash(text) {
@@ -55,8 +64,29 @@ export async function uploadExperiment({ name, notes, filename, text, durationS,
   return inserted.data
 }
 
-export async function downloadExperiment(storagePath) {
-  const { data, error } = await cloud.storage.from('experiments').download(storagePath)
+export async function renameExperiment(id, name) {
+  const { data, error } = await cloud.from('experiments').update({ name: name.trim() }).eq('id', id).select(columns)
   if (error) throw error
-  return data.text()
+  if (!data?.length) throw new Error('Rename was not saved (no permission to update this experiment).')
+  return data[0]
+}
+
+// Sessions are several MB, so a dropped connection is retried before giving up
+export async function downloadExperiment(storagePath, attempts = 3) {
+  let failure
+  for (let i = 0; i < attempts; i += 1) {
+    if (i) await new Promise((resolve) => setTimeout(resolve, 1500 * i))
+    try {
+      // A signed link read without the browser cache: the plain storage download
+      // was being cut off partway for some sessions
+      const { data, error } = await cloud.storage.from('experiments').createSignedUrl(storagePath, 600)
+      if (error) throw error
+      const response = await fetch(data.signedUrl, { cache: 'no-store' })
+      if (!response.ok) throw new Error(`server answered ${response.status}`)
+      return await response.text()
+    } catch (error) {
+      failure = error
+    }
+  }
+  throw new Error(`Could not download the session after ${attempts} tries (${failure?.message || 'network error'}). Check the connection and try again.`)
 }

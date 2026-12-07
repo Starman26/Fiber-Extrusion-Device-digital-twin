@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import LineChart from './LineChart.jsx'
 import TemperatureHeatmap, { sessionStats } from './TemperatureHeatmap.jsx'
 import RangeCutter from './RangeCutter.jsx'
 import Experiments, { ExperimentLibrary } from './Experiments.jsx'
 import CorrelationAnalysis, { hasCorrelation } from './CorrelationAnalysis.jsx'
 import PlaybackTwin from './PlaybackTwin.jsx'
-import { CHART_VIEWS, ViewSwitch } from './TwinCharts.jsx'
+import TwinMap from './TwinMap.jsx'
+import { CHART_VIEWS, ChartsWanted, CodeButton, useChartSpec, usePlotHeight } from './TwinCharts.jsx'
+import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
+import ChartFocus from './ChartFocus.jsx'
+import { buildPanels, inView } from '../chartSpec.js'
 import FailureReaction, { REACTION_VIEW } from './FailureReaction.jsx'
+import AiView from './AiView.jsx'
+import SettingsView from './SettingsView.jsx'
+import { RunTwinBadge, TwinVersionBadge } from './TwinVersion.jsx'
+import OrionSignIn from './OrionSignIn.jsx'
 
 const APP_VIEWS = CHART_VIEWS.filter((item) => item.id !== 'failure')
 import DiameterGauge, { hasDiameter } from './DiameterGauge.jsx'
@@ -14,10 +22,19 @@ import { classifyDiameter, dimIntervals } from '../diameterFilters.js'
 import { parseSessionCsv } from '../sessionCsv.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
 
+const TWIN_TABS = [
+  { id: 'real', label: 'Physical Device' },
+  { id: 'twin', label: 'Digital Twin' },
+  { id: 'failure', label: 'Failure' },
+  { id: 'compare', label: 'Compare' },
+]
+
 const PANES = [
   { id: 'app', label: 'App' },
   { id: 'twin', label: 'Digital Twin' },
-  { id: 'teleop', label: 'Teleop' },
+  { id: 'modelation', label: 'Modelation' },
+  { id: 'ai', label: 'AI' },
+  { id: 'settings', label: 'Settings' },
 ]
 
 function formatDuration(seconds) {
@@ -50,30 +67,6 @@ function playRate(span) {
   return span / wall
 }
 
-function finiteSeries(items) {
-  return items.filter((item) => item.values?.some(Number.isFinite))
-}
-
-const INK = '#1a1a1a'
-const TWIN_COLOR = '#7b3fa0'
-const TWIN_FREE = '#d08a00'
-
-function viewSeries(view, real, twin) {
-  if (view === 'twin') return twin
-  if (view === 'compare') return [...real, ...twin]
-  return real
-}
-
-function pairSeries(measured, command, name) {
-  const hasMeasured = measured?.some(Number.isFinite)
-  const hasCommand = command?.some(Number.isFinite)
-  const items = []
-  if (hasMeasured) items.push({ name, values: measured, color: '#1a1a1a' })
-  else if (hasCommand) items.push({ name, values: command, color: '#1a1a1a' })
-  if (hasMeasured && hasCommand) items.push({ name: 'setpoint', values: command, color: '#c8322b', dashed: true })
-  return items
-}
-
 function spanLabel(values, digits, unit) {
   let lo = Infinity
   let hi = -Infinity
@@ -101,45 +94,40 @@ function formatReadout(value, kind) {
   return String(value)
 }
 
+const READOUT_KEY = 'playback-variables'
+
 function PointReadout({ readout, cursor }) {
+  const [shown, setShown] = useState(() => {
+    try { return localStorage.getItem(READOUT_KEY) !== 'hidden' } catch { return true }
+  })
   if (!readout?.length) return <div className="playback-shelf" />
+  const toggle = () => {
+    setShown(!shown)
+    try { localStorage.setItem(READOUT_KEY, shown ? 'hidden' : 'shown') } catch { /* private mode */ }
+  }
+  const label = shown ? 'Hide variables' : 'Show variables'
   return (
-    <div className="playback-shelf" aria-label="Variables at the selected point">
-      {readout.map((field) => (
-        <span key={field.column} className="playback-var">
-          <span className="playback-var-name">{field.label}</span>
-          <strong>{formatReadout(field.values[cursor], field.kind)}</strong>
-          {field.unit ? <span className="playback-var-unit">{field.unit}</span> : null}
-        </span>
-      ))}
+    <div className={`playback-shelf-row${shown ? '' : ' off'}`}>
+      <button type="button" className="playback-shelf-eye" onClick={toggle} aria-pressed={shown} aria-label={label} title={label}>
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M1.5 8S3.8 3.8 8 3.8 14.5 8 14.5 8 12.2 12.2 8 12.2 1.5 8 1.5 8z" />
+          <circle cx="8" cy="8" r="2" />
+          {shown ? null : <path d="M2.5 13.5 13.5 2.5" />}
+        </svg>
+      </button>
+      {shown ? (
+        <div className="playback-shelf" aria-label="Variables at the selected point">
+          {readout.map((field) => (
+            <span key={field.column} className="playback-var">
+              <span className="playback-var-name">{field.label}</span>
+              <strong>{formatReadout(field.values[cursor], field.kind)}</strong>
+              {field.unit ? <span className="playback-var-unit">{field.unit}</span> : null}
+            </span>
+          ))}
+        </div>
+      ) : <span className="playback-shelf-hint">Variables hidden</span>}
     </div>
   )
-}
-
-function usePlotHeight(ref, active) {
-  const [height, setHeight] = useState(220)
-  useEffect(() => {
-    if (!active) return undefined
-    const el = ref.current
-    if (!el) return undefined
-    const measure = () => {
-      const plot = el.querySelector('.chart-plot')
-      if (!plot) return
-      const width = plot.clientWidth || 640
-      const plotH = plot.clientHeight || 0
-      el.style.setProperty('--plot-scale', String(width / 640))
-      if (plotH < 80) return
-      const next = Math.max(120, Math.round((640 * plotH) / width))
-      setHeight((current) => (current === next ? current : next))
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    const plot = el.querySelector('.chart-plot')
-    if (plot) observer.observe(plot)
-    return () => observer.disconnect()
-  }, [ref, active])
-  return height
 }
 
 function SectionTitle({ open, onToggle, children }) {
@@ -171,7 +159,7 @@ function SessionMark({ stored }) {
   )
 }
 
-function SessionTitle({ value, onRename, stored, saving, onSave }) {
+function SessionTitle({ value, onRename, stored, saving, onSave, actions = null, badge = null, middle = null }) {
   const [draft, setDraft] = useState(value)
   const skipCommit = useRef(false)
   useEffect(() => { setDraft(value) }, [value])
@@ -221,6 +209,8 @@ function SessionTitle({ value, onRename, stored, saving, onSave }) {
           }
         }}
       />
+      {badge}
+      {middle}
       {onSave && (
         <button
           type="button"
@@ -232,21 +222,59 @@ function SessionTitle({ value, onRename, stored, saving, onSave }) {
           {saving ? 'Saving…' : stored && unchanged ? 'Saved' : 'Save to Database'}
         </button>
       )}
+      {actions}
     </div>
   )
 }
 
+// One row of the session dashboard: the charts of a section that have data in this view, each next to its companion
+// plot (the heat map). The first section is always shown; the others only with something to draw.
+function BoardSection({ section, shown, meta, extra, companions, chartProps }) {
+  const [open, setOpen] = useState(true)
+  const ref = useRef(null)
+  const height = usePlotHeight(ref, open)
+  const charts = section.charts.filter((chart) => shown[chart.title])
+  const beside = section.charts.some((chart) => chart.companion)
+  const skeleton = section.charts.length === 0   // a row declared without charts (dtm new): say how to add one
+  if (!charts.length && !extra && !skeleton) return null
+  return (
+    <section className={`playback-section${beside ? '' : ' playback-draw'} ${open ? '' : 'collapsed'}`} data-section={section.title}
+      style={open ? { flexGrow: section.height > 0 ? section.height : 1 } : undefined}>
+      <div className="playback-analysis-row">
+        <SectionTitle open={open} onToggle={() => setOpen((value) => !value)}>{section.title}</SectionTitle>
+        {extra}
+      </div>
+      {open && (
+        <>
+          {meta?.length > 0 && <div className="playback-meta">{meta.map((label) => <span key={label}>{label}</span>)}</div>}
+          {skeleton && <ChartsWanted file="twin/charts/app_panel.py" />}
+          <div className="playback-row" ref={beside ? null : ref}>
+            {section.charts.map((chart) => {
+              const panel = shown[chart.title]
+              const line = panel ? (
+                <div className="playback-line" key={chart.title} ref={beside && chart.companion ? ref : null}>
+                  <LineChart title={panel.title} unit={panel.unit} unitRight={panel.series.some((item) => item.axis === 'right') ? panel.unitRight : ''}
+                    series={panel.series} height={height} {...chartProps} />
+                </div>
+              ) : null
+              return chart.companion && companions[chart.companion]
+                ? <Fragment key={chart.title}>{companions[chart.companion]}{line}</Fragment>
+                : line
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  )
+}
+
 function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave }) {
-  const lineRef = useRef(null)
-  const drawRef = useRef(null)
-  const feedRef = useRef(null)
-  const [tempOpen, setTempOpen] = useState(true)
-  const [actOpen, setActOpen] = useState(true)
-  const [feedOpen, setFeedOpen] = useState(true)
   const [corrOpen, setCorrOpen] = useState(true)
-  const chartH = usePlotHeight(lineRef, tempOpen)
-  const drawH = usePlotHeight(drawRef, actOpen)
-  const feedH = usePlotHeight(feedRef, feedOpen)
+  const charts = useChartSpec()
+  const [chartCode, setChartCode] = useState(false)
+  const [chartCodeOpened, setChartCodeOpened] = useState(false) // stays mounted so unsaved edits survive closing it
+  const [chartFocus, setChartFocus] = useState(null) // chart the code cursor is in
+  const [rangeSlot, setRangeSlot] = useState(null)   // Start/End fields, at the right of the view selector
   const [cut, setCut] = useState(() => ({ t0: session.t[0], t1: session.t[session.t.length - 1] }))
   const [head, setHead] = useState(() => firstMarked(session))
   const [playing, setPlaying] = useState(false)
@@ -260,52 +288,39 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
     ...(session.faults ? [REACTION_VIEW] : []),
   ], [tw, session.faults])
   const v = views.some((item) => item.id === view) ? view : 'real'
-  const switcher = views.length > 1 ? <ViewSwitch view={v} onChange={setView} views={views} /> : null
+  // View selector: same bar as the Digital Twin pane (Physical Device · Twin · Compare · Failure Reaction)
+  const viewBar = (
+    <>
+      <span className="view-tabs" role="tablist" aria-label="App view">
+        {views.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={v === item.id}
+            className={v === item.id ? 'on' : ''}
+            onClick={() => setView(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </span>
+      <span className="view-tabbar-range" ref={setRangeSlot} />
+    </>
+  )
   const headRef = useRef(head)
   const endRef = useRef(cut.t1)
   const rateRef = useRef(1)
   const playingRef = useRef(false)
-  const series = useMemo(() => {
-    const setpoint = { name: 'setpoint', values: session.setpoint, color: '#c8322b', dashed: true }
-    const real = [
-      ...(v === 'compare' ? [] : [{ name: 'raw', values: session.raw, color: '#c9c9cf' }]),
-      { name: v === 'compare' ? 'filtered (device)' : 'filtered', values: session.filtered, color: INK },
-    ]
-    const twin = [{ name: 'twin', values: tw?.temperature, color: TWIN_COLOR }]
-    const duty = v === 'twin'
-      ? [{ name: 'heater duty (twin)', values: tw?.heaterDuty, color: '#0f6e56', axis: 'right' }]
-      : [{ name: 'heater duty', values: session.duty, color: '#0f6e56', axis: 'right' }]
-    return finiteSeries([...viewSeries(v, real, twin), setpoint, ...duty])
-  }, [session, v, tw])
+  // Charts declared in twin/charts (build_playback_dashboard), drawn with the columns of the session
+  const panels = useMemo(() => buildPanels(charts.specs.playback, session.columns, { needData: true, t: session.t }), [charts.specs, session])
+  const shown = useMemo(() => Object.fromEntries(panels.map((panel) => [panel.title, { ...panel, series: inView(panel.series, v) }])
+    .filter(([, panel]) => panel.series.length)), [panels, v])
   const heatSession = useMemo(() => (
     v === 'twin' && tw?.temperature
       ? { ...session, filtered: tw.temperature, raw: tw.temperature, duty: tw.heaterDuty || session.duty }
       : session
   ), [session, v, tw])
-  const diameterSeries = useMemo(() => {
-    const hasCalibrator = session.diameterIg?.some(Number.isFinite)
-    const real = [
-      { name: hasCalibrator ? 'camera' : 'diameter', values: session.diameter, color: INK },
-      ...(hasCalibrator ? [{ name: 'calibrator', values: session.diameterIg, color: '#3c3489', dashed: Boolean(tw) }] : []),
-    ]
-    const twin = [
-      ...(v === 'twin' || !tw?.diameterSync ? [{ name: 'twin (inputs only)', values: tw?.diameter, color: TWIN_FREE }] : []),
-      { name: 'twin (synced)', values: tw?.diameterSync, color: TWIN_COLOR },
-    ]
-    return finiteSeries([...viewSeries(v, real, twin), { name: 'setpoint', values: session.diameterSet, color: '#c8322b', dashed: true }])
-  }, [session, v, tw])
-  const actuatorSeries = useMemo(() => {
-    const real = [{ name: v === 'compare' ? 'rpm (device)' : 'rpm', values: session.spooler, color: INK }]
-    const twin = [{ name: v === 'compare' ? 'rpm (twin)' : 'rpm (twin)', values: tw?.spooler, color: TWIN_COLOR }]
-    const duty = v === 'twin'
-      ? [{ name: 'spooler duty (twin)', values: tw?.spoolerDuty, color: '#0f6e56', axis: 'right' }]
-      : [{ name: 'spooler duty', values: session.spoolerDuty, color: '#0f6e56', axis: 'right' }]
-    return finiteSeries([...viewSeries(v, real, twin), { name: 'setpoint', values: session.spoolerSet, color: '#c8322b', dashed: true }, ...duty])
-  }, [session, v, tw])
-  const extruderSeries = useMemo(() => pairSeries(session.extruder, session.extrusion, 'rpm'), [session])
-  const fanSeries = useMemo(() => pairSeries(session.fan, session.fanCmd, 'duty'), [session])
-  const drawing = diameterSeries.length > 0 || actuatorSeries.length > 0
-  const feeding = extruderSeries.length > 0 || fanSeries.length > 0
   const correlating = hasCorrelation(session)
   const corr0 = nearestIndex(session.t, cut.t0)
   const corr1 = nearestIndex(session.t, cut.t1)
@@ -327,6 +342,11 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
     const trace = gaugeSource === 'sensor' && session.diameterIg?.some(Number.isFinite) ? session.diameterIg : session.diameter
     return classifyDiameter(session.t, trace, session.diameterSet)
   }, [session, gaugeSource])
+  const sectionMeta = {
+    'Temperature Analysis': [formatDuration(stats.t1 - stats.t0), `${stats.cMin.toFixed(1)}–${stats.cMax.toFixed(1)} °C`],
+    'Actuator Analysis': drawMeta,
+    'Extrusion Analysis': feedMeta,
+  }
   const diameterDim = useMemo(() => (
     diameterFilter ? dimIntervals(session.t, diameterMarks[diameterFilter], diameterFilter) : null
   ), [session, diameterMarks, diameterFilter])
@@ -416,6 +436,18 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
 
   return (
     <div className="playback-board">
+      <SessionTitle
+        value={title}
+        onRename={onRename}
+        stored={stored}
+        saving={saving}
+        onSave={onSave}
+        badge={<RunTwinBadge info={session.twinRun} />}
+        middle={viewBar}
+        actions={<CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />}
+      />
+      <div className="twin-pane-row">
+      <div className="twin-pane-main">
       <div className="playback-body">
         {hasDiameter(session) && (
           <DiameterGauge
@@ -430,11 +462,12 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
           />
         )}
         <div className="playback-main">
-        <SessionTitle value={title} onRename={onRename} stored={stored} saving={saving} onSave={onSave} />
-        <div className="playback-scroll">
+        <div className="playback-scroll" data-board={v === 'reaction' ? 'reaction' : 'playback'}>
+        <ChartFocus board={v === 'reaction' ? 'reaction' : 'playback'} focus={chartCode ? chartFocus : null} />
         {v === 'reaction' ? (
           <FailureReaction
             session={session}
+            spec={charts.specs.reaction}
             cut={cut}
             trimmed={trimmed}
             cursor={cursor}
@@ -445,88 +478,25 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
             header={(
               <div className="playback-analysis-row">
                 <span className="playback-analysis reaction-title">Failure Reaction</span>
-                {switcher}
               </div>
             )}
           />
         ) : (
         <>
-        <section className={`playback-section ${tempOpen ? '' : 'collapsed'}`}>
-          <div className="playback-analysis-row">
-            <SectionTitle open={tempOpen} onToggle={() => setTempOpen((value) => !value)}>Temperature Analysis</SectionTitle>
-            {switcher}
-          </div>
-          {tempOpen && (
-            <>
-          <div className="playback-meta">
-            <span>{formatDuration(stats.t1 - stats.t0)}</span>
-            <span>{stats.cMin.toFixed(1)}–{stats.cMax.toFixed(1)} °C</span>
-          </div>
-          <div className="playback-row">
-            <TemperatureHeatmap
-            session={heatSession}
-            range={cut}
-            mark={head}
-            reveal={follow}
-            onSeek={seek}
-            onRangeChange={zoomRange}
-            dim={diameterDim}
+        {charts.error && <p className="refresh-error">{charts.error}</p>}
+        {charts.specs.playback.sections.map((section, i) => (
+          <BoardSection
+            key={section.title}
+            section={section}
+            shown={shown}
+            meta={sectionMeta[section.title]}
+            extra={null}
+            companions={{ heatmap: (
+              <TemperatureHeatmap session={heatSession} range={cut} mark={head} reveal={follow} onSeek={seek} onRangeChange={zoomRange} dim={diameterDim} />
+            ) }}
+            chartProps={{ t: session.t, xRange: trimmed ? [cut.t0, cut.t1] : null, cursorIndex: cursor, reveal: follow, onSeek: seek, onRangeChange: zoomRange, dim: diameterDim }}
           />
-            <div className="playback-line" ref={lineRef}>
-              <LineChart title="Temperature" unit="°C" unitRight="heater duty %" t={session.t} series={series} height={chartH} xRange={trimmed ? [cut.t0, cut.t1] : null} cursorIndex={cursor} reveal={follow} onSeek={seek} onRangeChange={zoomRange} dim={diameterDim} />
-            </div>
-          </div>
-            </>
-          )}
-        </section>
-        {drawing && (
-          <section className={`playback-section playback-draw ${actOpen ? '' : 'collapsed'}`}>
-            <SectionTitle open={actOpen} onToggle={() => setActOpen((value) => !value)}>Actuator Analysis</SectionTitle>
-            {actOpen && (
-              <>
-            <div className="playback-meta">
-              {drawMeta.map((label) => <span key={label}>{label}</span>)}
-            </div>
-            <div className="playback-row" ref={drawRef}>
-              {diameterSeries.length > 0 && (
-                <div className="playback-line">
-                  <LineChart title="Diameter" unit="mm" t={session.t} series={diameterSeries} height={drawH} xRange={trimmed ? [cut.t0, cut.t1] : null} cursorIndex={cursor} reveal={follow} onSeek={seek} onRangeChange={zoomRange} dim={diameterDim} />
-                </div>
-              )}
-              {actuatorSeries.length > 0 && (
-                <div className="playback-line">
-                  <LineChart title="Spooler" unit="rpm" unitRight="duty %" t={session.t} series={actuatorSeries} height={drawH} xRange={trimmed ? [cut.t0, cut.t1] : null} cursorIndex={cursor} reveal={follow} onSeek={seek} onRangeChange={zoomRange} dim={diameterDim} />
-                </div>
-              )}
-            </div>
-              </>
-            )}
-          </section>
-        )}
-        {feeding && (
-          <section className={`playback-section playback-draw ${feedOpen ? '' : 'collapsed'}`}>
-            <SectionTitle open={feedOpen} onToggle={() => setFeedOpen((value) => !value)}>Extrusion Analysis</SectionTitle>
-            {feedOpen && (
-              <>
-            <div className="playback-meta">
-              {feedMeta.map((label) => <span key={label}>{label}</span>)}
-            </div>
-            <div className="playback-row" ref={feedRef}>
-              {extruderSeries.length > 0 && (
-                <div className="playback-line">
-                  <LineChart title="Extruder" unit="rpm" t={session.t} series={extruderSeries} height={feedH} xRange={trimmed ? [cut.t0, cut.t1] : null} cursorIndex={cursor} reveal={follow} onSeek={seek} onRangeChange={zoomRange} dim={diameterDim} />
-                </div>
-              )}
-              {fanSeries.length > 0 && (
-                <div className="playback-line">
-                  <LineChart title="Fan" unit="%" t={session.t} series={fanSeries} height={feedH} xRange={trimmed ? [cut.t0, cut.t1] : null} cursorIndex={cursor} reveal={follow} onSeek={seek} onRangeChange={zoomRange} dim={diameterDim} />
-                </div>
-              )}
-            </div>
-              </>
-            )}
-          </section>
-        )}
+        ))}
         {correlating && (
           <section className={`playback-section playback-correlation ${corrOpen ? '' : 'collapsed'}`}>
             <SectionTitle open={corrOpen} onToggle={() => setCorrOpen((value) => !value)}>Correlation Analysis</SectionTitle>
@@ -549,6 +519,7 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
           end={cut.t1}
           head={head}
           onChange={onCut}
+          fieldsSlot={rangeSlot}
           actions={(
             <div className="playback-dock-actions">
               <button type="button" className="playback-pill playback-play" onClick={togglePlay} aria-pressed={playing}>
@@ -564,12 +535,26 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
           )}
         />
       </footer>
+      </div>
+      {/* Charts code: right of everything, from the selector bar down (as in Digital Twin) */}
+      {chartCodeOpened && (
+        <CodeDrawer open={chartCode} storageKey="chart-code-width-app">
+          <CodeEditor file="charts_app" columns={Object.keys(session.columns || {})} onFocusChart={setChartFocus} onSaved={() => charts.reload()} onClose={() => setChartCode(false)} />
+        </CodeDrawer>
+      )}
+      </div>
     </div>
   )
 }
 
 export default function PlayBack() {
   const [pane, setPane] = useState('app')
+  const [twinBarSlot, setTwinBarSlot] = useState(null)
+  const [twinCodeSlot, setTwinCodeSlot] = useState(null)
+  const [twinRangeSlot, setTwinRangeSlot] = useState(null)
+  const [mapOpened, setMapOpened] = useState(false)
+  const [twinView, setTwinView] = useState('twin')
+  if (pane === 'modelation' && !mapOpened) setMapOpened(true)
   const [session, setSession] = useState(null)
   const [source, setSource] = useState('')
   const [name, setName] = useState('')
@@ -624,7 +609,6 @@ export default function PlayBack() {
     setPreset(null)
     setStored(false)
     setError('')
-    setPane((current) => (current === 'compare' ? 'twin' : current))
   }
 
   const openCloud = (text, fileName, nextPreset) => {
@@ -657,53 +641,25 @@ export default function PlayBack() {
   }
 
   const stats = session ? sessionStats(session) : null
-  const compareReady = Boolean(session) && (pane === 'twin' || pane === 'compare')
 
   return (
     <div className="playback">
       <header className="playback-bar">
         <div className="playback-lead">
-          <span className="sidebar-title">PlayBack</span>
+          <OrionSignIn />
         </div>
         <div className="playback-views" role="tablist" aria-label="Playback views">
           {PANES.map((item) => (
-            item.id === 'twin' ? (
-              <div key="twin" className={`playback-twin-switch ${compareReady ? 'open' : ''}`}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={pane === 'twin'}
-                  className={`playback-view ${pane === 'twin' ? 'active' : ''}`}
-                  onClick={() => setPane('twin')}
-                >
-                  {item.label}
-                </button>
-                <div className="playback-compare-slot">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={pane === 'compare'}
-                    aria-hidden={!compareReady}
-                    tabIndex={compareReady ? 0 : -1}
-                    className={`playback-view playback-compare ${pane === 'compare' ? 'active' : ''}`}
-                    onClick={() => setPane('compare')}
-                  >
-                    Compare
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={pane === item.id}
-                className={`playback-view ${pane === item.id ? 'active' : ''}`}
-                onClick={() => setPane(item.id)}
-              >
-                {item.label}
-              </button>
-            )
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={pane === item.id}
+              className={`playback-view ${pane === item.id ? 'active' : ''}`}
+              onClick={() => setPane(item.id)}
+            >
+              {item.label}
+            </button>
           ))}
         </div>
         <div className="playback-tools">
@@ -765,10 +721,44 @@ export default function PlayBack() {
           />
         )}
         <div className="playback-twin-keep" hidden={pane !== 'twin'}>
-          <PlaybackTwin />
+          {/* One bar: title · view selector · Start/End · actions */}
+          <div className="view-tabbar shaded unified">
+            <span className="twin-map-heading">
+              <h1 className="twin-map-title">Digital Twin <span>&amp; Physical Device</span></h1>
+              <TwinVersionBadge />
+            </span>
+            <span className="view-tabs" role="tablist" aria-label="Digital twin view">
+              {TWIN_TABS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={twinView === item.id}
+                  className={twinView === item.id ? 'on' : ''}
+                  onClick={() => setTwinView(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </span>
+            <span className="view-tabbar-range" ref={setTwinRangeSlot} />
+            <span className="view-tabbar-actions" ref={setTwinBarSlot} />
+          </div>
+          <div className="twin-pane-row">
+          <div className="twin-pane-main">
+          <PlaybackTwin view={twinView} onView={setTwinView} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
+          </div>
+          {/* Charts code drawer lands here: right of the whole twin layout, under the bar */}
+          <div className="twin-code-slot" ref={setTwinCodeSlot} />
+          </div>
         </div>
-        {pane === 'compare' && <div className="playback-compare-stage" />}
-        {pane === 'teleop' && <div className="playback-empty" />}
+        {pane === 'ai' && <AiView />}
+        {pane === 'settings' && <SettingsView />}
+        {mapOpened && (
+          <div className="playback-twin-keep" hidden={pane !== 'modelation'}>
+            <TwinMap />
+          </div>
+        )}
       </main>
     </div>
   )

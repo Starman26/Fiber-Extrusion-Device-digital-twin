@@ -46,8 +46,7 @@ async function main() {
     const { id } = JSON.parse(start.body)
     if (start.status !== 200 || !id) throw new Error(`live start failed: ${start.body.slice(0, 800)}`)
     const events = await request(port, 'GET', `/api/live/events?id=${id}`)
-    const rows = events.body.split('
-').filter((line) => line.startsWith('data: ') && line.includes('"row"')).length
+    const rows = events.body.split('\n').filter((line) => line.startsWith('data: ') && line.includes('"row"')).length
     if (!rows) throw new Error(`live twin streamed no rows: ${events.body.slice(-800)}`)
     console.log(`smoke ok: live twin streamed ${rows} rows`)
   } finally {

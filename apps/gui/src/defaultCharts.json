@@ -1,0 +1,1190 @@
+{
+  "twin": {
+    "version": 1,
+    "name": "FrED (mit)",
+    "views": [
+      {
+        "id": "twin",
+        "label": "Twin"
+      },
+      {
+        "id": "real",
+        "label": "Physical Device"
+      },
+      {
+        "id": "compare",
+        "label": "Compare"
+      }
+    ],
+    "sections": [
+      {
+        "title": "Temperature Analysis",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Temperature",
+            "unit": "°C",
+            "unit_right": "heater duty %",
+            "replace": {
+              "twin": "heatmap",
+              "real": "heatmap"
+            },
+            "companion": "",
+            "traces": [
+              {
+                "label": "raw",
+                "source": [
+                  "temperature_raw_C",
+                  "temperature_raw"
+                ],
+                "color": "#c9c9cf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "real"
+                ]
+              },
+              {
+                "label": "hot-end (true)",
+                "source": [
+                  "hot_end_temperature_C"
+                ],
+                "color": "#c9c9cf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "real"
+                ]
+              },
+              {
+                "label": "T filtered",
+                "source": [
+                  "temperature_filtered_C",
+                  "measured_temperature"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "twin",
+                "source": [
+                  "temperature_filtered_C_twin"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin"
+                ]
+              },
+              {
+                "label": "setpoint",
+                "source": [
+                  "target_temperature_C",
+                  "temperature_setpoint"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin",
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "real",
+                  "compare"
+                ]
+              },
+              {
+                "label": "heater duty",
+                "source": [
+                  "heater_duty_pct",
+                  "heater_duty"
+                ],
+                "color": "#0f6e56",
+                "axis": "right",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "twin"
+                ]
+              },
+              {
+                "label": "twin duty",
+                "source": [
+                  "heater_duty_pct_twin"
+                ],
+                "color": "#0f6e56",
+                "axis": "right",
+                "style": "line",
+                "views": [
+                  "twin"
+                ],
+                "alone": [
+                  "twin"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Actuator Analysis",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Diameter",
+            "unit": "mm",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "fiber (true)",
+                "source": [
+                  "fiber_diameter_mm"
+                ],
+                "color": "#c9c9cf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "real"
+                ]
+              },
+              {
+                "label": "camera",
+                "source": [
+                  "diameter_mm",
+                  "measured_diameter"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "above": 0.05
+              },
+              {
+                "label": "IG-028 (extra)",
+                "source": [
+                  "ig_mm_mean_window"
+                ],
+                "color": "#0e8a9c",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "above": 0.1
+              },
+              {
+                "label": "twin (inputs only)",
+                "source": [
+                  "fiber_diameter_mm_twin"
+                ],
+                "color": "#d08a00",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "twin (synced to camera)",
+                "source": [
+                  "fiber_diameter_mm_sync"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "camera samples",
+                "source": [
+                  "diameter_mm",
+                  "measured_diameter"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "points",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "real"
+                ],
+                "fresh": "n_diameter",
+                "near": {
+                  "source": [
+                    "target_diameter_mm",
+                    "diameter_setpoint"
+                  ],
+                  "tolerance": 0.05
+                }
+              },
+              {
+                "label": "target",
+                "source": [
+                  "target_diameter_mm",
+                  "diameter_setpoint"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin",
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "real",
+                  "compare"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "DC Spooling Motor",
+            "unit": "rpm",
+            "unit_right": "motor duty %",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "spooler rpm",
+                "source": [
+                  "spooler_rpm",
+                  "measured_rpm"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "twin",
+                "source": [
+                  "spooler_rpm_twin"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "open loop rpm",
+                "source": [
+                  "spooler_rpm_open_loop"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "real"
+                ]
+              },
+              {
+                "label": "setpoint",
+                "source": [
+                  "motor_setpoint_rpm",
+                  "rpm_setpoint"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin",
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "real",
+                  "compare"
+                ]
+              },
+              {
+                "label": "duty",
+                "source": [
+                  "spooler_duty_pct",
+                  "motor_duty"
+                ],
+                "color": "#0f6e56",
+                "axis": "right",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "twin"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Extrusion Analysis",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Extrusion and fan",
+            "unit": "rpm",
+            "unit_right": "fan duty %",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "extrusion rpm",
+                "source": [
+                  "extrusion_motor_rpm",
+                  "feed_rpm"
+                ],
+                "color": "#b5179e",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "real",
+                  "compare"
+                ]
+              },
+              {
+                "label": "fan",
+                "source": [
+                  "fan_duty_pct",
+                  "fan_duty"
+                ],
+                "color": "#0e8a9c",
+                "axis": "right",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "real",
+                  "compare"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "playback": {
+    "version": 1,
+    "name": "FrED session (mit)",
+    "views": [
+      {
+        "id": "real",
+        "label": "Physical Device"
+      },
+      {
+        "id": "twin",
+        "label": "Twin"
+      },
+      {
+        "id": "compare",
+        "label": "Compare"
+      }
+    ],
+    "sections": [
+      {
+        "title": "Fiber Quality",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Diameter",
+            "unit": "mm",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "camera",
+                "source": [
+                  "diameter_mm"
+                ],
+                "color": "#c9c9cf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "hold": true
+              },
+              {
+                "label": "camera (5 s mean)",
+                "source": [
+                  "diameter_mm"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "hold": true,
+                "smooth": 5.0
+              },
+              {
+                "label": "calibrator",
+                "source": [
+                  "ig_mm_mean_window"
+                ],
+                "color": "#3c3489",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ]
+              },
+              {
+                "label": "twin (inputs only)",
+                "source": [
+                  "fiber_diameter_mm_twin"
+                ],
+                "color": "#d08a00",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin"
+                ],
+                "alone": [
+                  "twin"
+                ]
+              },
+              {
+                "label": "twin (inputs only)",
+                "source": [
+                  "fiber_diameter_mm_twin"
+                ],
+                "color": "#d08a00",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "compare"
+                ],
+                "alone": [
+                  "compare"
+                ],
+                "unless": [
+                  "fiber_diameter_mm_sync"
+                ]
+              },
+              {
+                "label": "twin (synced)",
+                "source": [
+                  "fiber_diameter_mm_sync"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "setpoint",
+                "source": [
+                  "diameter_setpoint_logged_mm",
+                  "target_diameter_mm"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "merge": true
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Temperature Analysis",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Temperature",
+            "unit": "°C",
+            "unit_right": "",
+            "replace": {},
+            "companion": "heatmap",
+            "traces": [
+              {
+                "label": "raw",
+                "source": [
+                  "temperature_raw_C",
+                  "temperature_raw"
+                ],
+                "color": "#c9c9cf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real"
+                ],
+                "alone": [
+                  "real"
+                ]
+              },
+              {
+                "label": "filtered",
+                "source": [
+                  "temperature_filtered_C",
+                  "measured_temperature"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ]
+              },
+              {
+                "label": "twin",
+                "source": [
+                  "temperature_filtered_C_twin"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "setpoint",
+                "source": [
+                  "temperature_setpoint_logged_C",
+                  "temperature_setpoint",
+                  "target_temperature_C"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "twin",
+                  "compare"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Control Effort",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Duty cycles",
+            "unit": "%",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "heater",
+                "source": [
+                  "heater_duty_pct",
+                  "heater_duty"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ]
+              },
+              {
+                "label": "spooler",
+                "source": [
+                  "spooler_duty_pct"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "hold": true
+              },
+              {
+                "label": "fan",
+                "source": [
+                  "fan_duty_logged_pct",
+                  "fan_duty_pct",
+                  "fan_duty"
+                ],
+                "color": "#0e8a9c",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "hold": true
+              },
+              {
+                "label": "heater (twin)",
+                "source": [
+                  "heater_duty_pct_twin"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "spooler (twin)",
+                "source": [
+                  "spooler_duty_pct_twin"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Speeds",
+            "unit": "rpm",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "spooler",
+                "source": [
+                  "spooler_rpm"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "compare"
+                ],
+                "hold": true
+              },
+              {
+                "label": "spooler (twin)",
+                "source": [
+                  "spooler_rpm_twin"
+                ],
+                "color": "#7b3fa0",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "twin",
+                  "compare"
+                ]
+              },
+              {
+                "label": "spooler setpoint",
+                "source": [
+                  "spooler_setpoint_rpm",
+                  "motor_setpoint_rpm"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "merge": true
+              },
+              {
+                "label": "extruder",
+                "source": [
+                  "extruder_rpm_logged",
+                  "extrusion_motor_rpm",
+                  "feed_rpm"
+                ],
+                "color": "#0f6e56",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "alone": [
+                  "real",
+                  "twin",
+                  "compare"
+                ],
+                "hold": true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "reaction": {
+    "version": 1,
+    "name": "FrED failure reaction (mit)",
+    "views": [
+      {
+        "id": "reaction",
+        "label": "Failure Reaction"
+      }
+    ],
+    "sections": [
+      {
+        "title": "Failure Reaction",
+        "height": 1.0,
+        "charts": [
+          {
+            "title": "Heater duty",
+            "unit": "%",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "physical (5 s mean)",
+                "source": [
+                  "heater_duty_pct",
+                  "heater_duty"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "smooth": 5.0,
+                "role": "physical"
+              },
+              {
+                "label": "twin free",
+                "source": [
+                  "heater_duty_pct_twin"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "role": "twin"
+              }
+            ]
+          },
+          {
+            "title": "Temperature reading",
+            "unit": "°C",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "physical (5 s mean)",
+                "source": [
+                  "temperature_filtered_C",
+                  "measured_temperature"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "smooth": 5.0,
+                "role": "physical"
+              },
+              {
+                "label": "twin free",
+                "source": [
+                  "temperature_filtered_C_twin"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "role": "twin"
+              },
+              {
+                "label": "setpoint",
+                "source": [
+                  "temperature_setpoint_logged_C",
+                  "temperature_setpoint",
+                  "target_temperature_C"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ]
+              }
+            ]
+          },
+          {
+            "title": "Spool duty",
+            "unit": "%",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "physical (5 s mean)",
+                "source": [
+                  "spooler_duty_pct"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "hold": true,
+                "smooth": 5.0,
+                "role": "physical"
+              },
+              {
+                "label": "twin free",
+                "source": [
+                  "spooler_duty_pct_twin"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "role": "twin"
+              }
+            ]
+          },
+          {
+            "title": "Spool rpm (measured)",
+            "unit": "rpm",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "physical (5 s mean)",
+                "source": [
+                  "spooler_rpm"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "hold": true,
+                "smooth": 5.0,
+                "role": "physical"
+              },
+              {
+                "label": "twin free",
+                "source": [
+                  "spooler_rpm_twin"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "role": "twin"
+              },
+              {
+                "label": "setpoint",
+                "source": [
+                  "spooler_setpoint_rpm",
+                  "motor_setpoint_rpm"
+                ],
+                "color": "#c8322b",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "merge": true
+              }
+            ]
+          },
+          {
+            "title": "Diameter",
+            "unit": "mm",
+            "unit_right": "",
+            "replace": {},
+            "companion": "",
+            "traces": [
+              {
+                "label": "camera (5 s mean)",
+                "source": [
+                  "diameter_mm"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "above": 0.05,
+                "hold": true,
+                "smooth": 5.0,
+                "role": "physical"
+              },
+              {
+                "label": "IG-028 (5 s mean)",
+                "source": [
+                  "ig_mm_mean_window"
+                ],
+                "color": "#0e8a9c",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "above": 0.1,
+                "smooth": 5.0,
+                "role": "physical"
+              },
+              {
+                "label": "twin free",
+                "source": [
+                  "fiber_diameter_mm_twin"
+                ],
+                "color": "#1f5fbf",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ],
+                "role": "twin"
+              },
+              {
+                "label": "twin synced",
+                "source": [
+                  "fiber_diameter_mm_sync"
+                ],
+                "color": "#d08a00",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "reaction"
+                ],
+                "alone": [
+                  "reaction"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
