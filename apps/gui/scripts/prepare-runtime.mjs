@@ -22,7 +22,8 @@ const GET_PIP = 'https://bootstrap.pypa.io/get-pip.py'
 const SCRIPTS = [
   'twin_project.py', 'live_twin.py', 'simulate_json.py', 'replay_json.py', 'shadow_twin.py', 'twin_map.py', 'twin_map_docs.py',
   'twin_map_template.html', 'twin_code.py', 'twin_charts.py', 'twin_symbols.py', 'twin_version.py', 'twin_versions.py',
-  'ai_keys.py', 'orion_session.py'
+  'ai_keys.py', 'orion_session.py',
+  'cloud.py', 'faults_table.py', 'workflow.py', 'llm.py', 'workflow_run.py'
 ]
 
 function copyPyTree(src, dest) {

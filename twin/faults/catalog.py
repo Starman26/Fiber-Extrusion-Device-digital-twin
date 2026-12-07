@@ -33,6 +33,65 @@ FAULTS = {
 }
 
 
+import copy as _copy
+
+DEFAULT = _copy.deepcopy(FAULTS)   # the code catalog, untouched by extend()
+
+
+def extend(rows, graph=None):
+    """Replace FAULTS with table rows ({id, group, label, twin: [[block, param, value]...], physical, enabled}).
+
+    Rows whose twin entries name a block or health parameter the graph lacks are skipped; the skipped ids are
+    returned. Disabled rows are dropped. Called by apps/scripts/faults_table.py and at import when TWIN_FAULTS_FILE
+    names a JSON file written by it, so the app, the shadow twin and the playback all see the same list.
+    """
+    kept, skipped = {}, []
+    for row in rows:
+        fid = str(row.get("id", "")).strip()
+        if not fid or not row.get("enabled", True):
+            continue
+        twin = []
+        for entry in row.get("twin") or []:
+            if not isinstance(entry, (list, tuple)) or len(entry) != 3:
+                twin = None
+                break
+            block, param, value = entry
+            if graph is not None:
+                b = graph.blocks.get(block) if hasattr(graph, "blocks") else None
+                health = getattr(b, "health", None)
+                if health is None or param not in health:
+                    twin = None
+                    break
+            twin.append((str(block), str(param), value))
+        if twin is None:
+            skipped.append(fid)
+            continue
+        kept[fid] = {"group": row.get("group") or "Other", "label": row.get("label") or fid,
+                     "twin": twin, "physical": bool(row.get("physical", False))}
+    FAULTS.clear()
+    FAULTS.update(kept)
+    return skipped
+
+
+def _load_file():
+    import json
+    import os
+    path = os.environ.get("TWIN_FAULTS_FILE", "")
+    if not path:
+        return
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return
+    rows = data.get("faults", data) if isinstance(data, dict) else data
+    if isinstance(rows, list) and rows:
+        extend(rows)
+
+
+_load_file()
+
+
 class TwinFaults:
     """Apply and clear catalog step faults on FrEDTwin blocks."""
 

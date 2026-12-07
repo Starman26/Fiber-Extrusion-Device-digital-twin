@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import CodeEditor from './CodeEditor.jsx'
+import { CodeButton } from './TwinCharts.jsx'
 import { fetchTwinVersion } from '../twinVersion.js'
 
 const EDITOR_KEY = 'code-editor-width'
@@ -92,8 +93,9 @@ export default function TwinMap() {
       {!page && (
         <div className="view-tabbar shaded unified">
           <h1 className="twin-map-title">Digital Twin <span>&amp; Physical Relations</span></h1>
-          <span className="view-tabbar-actions">
-            <button type="button" className="playback-pill" onClick={load} disabled={loading}>
+          <span className="view-tabbar-actions twin-map-actions">
+            <CodeButton open={editing} onClick={toggleEditor} title="Edit the twin code (twin/graph.py)" />
+            <button type="button" className="code-toggle" onClick={load} disabled={loading}>
               {loading ? 'Building map…' : 'Reload from code'}
             </button>
           </span>

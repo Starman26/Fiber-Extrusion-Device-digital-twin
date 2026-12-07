@@ -6,14 +6,16 @@
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 12px "Segoe UI", system-ui, sans-serif; color: #1a1a1a; background: #fff; }
-  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 6px 12px; min-height: 35px; box-sizing: border-box; background: #efeff1; border-bottom: 1px solid #a8a8af; }
+  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 6px 12px; min-height: 35px; box-sizing: border-box; background: #f2f2f4; border-bottom: 1px solid #a8a8af; }
   header h1 { margin: 0 8px 0 0; color: #0f0f10; font: 400 16px/1.3 'Raleway', 'Segoe UI', sans-serif; letter-spacing: -0.01em; }
   header h1 span { font-weight: 200; }
   /* inside the app: its Code editor / Reload buttons live at the right end of this bar (one bar per view) */
   .app-actions { display: flex; gap: 6px; margin-left: auto; }
-  .app-actions button { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; border-color: transparent; background: #fff; }
-  .app-actions button:hover { border-color: #c4c4c9; }
+  /* same look as the app's .code-toggle (apps/gui/src/index.css) */
+  .app-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; border-color: transparent; background: #fff; color: #1a1a1a; font-size: 12px; white-space: nowrap; cursor: pointer; }
+  .app-actions button:hover:not(:disabled) { border-color: #c4c4c9; }
   .app-actions button.on { background: #4a4a50; border-color: #4a4a50; color: #fff; }
+  .app-actions button:disabled { opacity: 0.6; cursor: default; }
   .app-actions svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
   /* same height as the app's code editor bar: 6px padding + 22px controls */
   header :is(button, select, input[type=text]) { height: 22px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
@@ -120,11 +122,9 @@
   .formula math { font-size: 19px; }
   .terms { grid-column: 1 / -1; }
   h1, h2, h3, h4, b, strong, th { font-weight: 400 !important; }
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
-  ::-webkit-scrollbar-thumb { border-radius: 3px; background: #c4c4c9; }
-  ::-webkit-scrollbar-thumb:hover { background: #9a9aa0; }
-  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; } }
+  /* no scrollbars, as in the app: the map and its panels still scroll with the wheel and trackpad */
+  * { scrollbar-width: none; }
+  ::-webkit-scrollbar { display: none; }
   .parts { position: relative; }
   #partButton { display: flex; align-items: center; gap: 6px; height: 28px; }
   #partButton.on { border-color: #4a4a50; }

@@ -6,6 +6,7 @@ const { execFileSync, spawn } = require('child_process')
 const live = new Map()
 const children = new Set()
 let liveSeq = 0
+let rootDir = null // project root of the last request, for TWIN_FAULTS_FILE in pyEnv()
 
 const track = (child) => {
   children.add(child)
@@ -116,6 +117,8 @@ const pyEnv = () => {
   }
   if (currentProject()) env.DTM_PROJECT = currentProject()
   else delete env.DTM_PROJECT
+  const faults = path.join(rootDir || '', 'outputs', 'faults.json')
+  if (rootDir && fs.existsSync(faults)) env.TWIN_FAULTS_FILE = faults
   return env
 }
 
@@ -349,6 +352,174 @@ async function dispatchAi(route, req, res, root) {
   return false
 }
 
+// ---- Agent workflows (apps/scripts/workflow.py, workflow_run.py): JSON files in <project>/workflows, runs in outputs/workflows/runs
+const workflowRuns = new Map()
+let workflowSeq = 0
+
+const workflowDirs = (root) => ({
+  project: path.join(currentProject() || root, 'workflows'),
+  examples: path.join(root, 'examples', 'workflows')
+})
+
+const workflowSlug = (text) => String(text || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'workflow'
+
+// A saved workflow file by its listed name: only JSON files inside the two folders
+const workflowFile = (root, source, file) => {
+  const dirs = workflowDirs(root)
+  const dir = source === 'examples' ? dirs.examples : dirs.project
+  const base = path.basename(String(file || ''))
+  if (!base.endsWith('.json') || base !== file) return null
+  return path.join(dir, base)
+}
+
+const listWorkflows = (root) => {
+  const dirs = workflowDirs(root)
+  const rows = []
+  for (const [source, dir] of Object.entries(dirs)) {
+    if (!fs.existsSync(dir)) continue
+    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.json')).sort()) {
+      try {
+        const definition = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))
+        rows.push({
+          source,
+          file,
+          name: definition.name || file.replace(/\.json$/, ''),
+          steps: (definition.steps || []).map((step) => step.type),
+          agent: definition.agent || null,
+          updated_at: fs.statSync(path.join(dir, file)).mtime.toISOString()
+        })
+      } catch { /* not a workflow */ }
+    }
+  }
+  return rows
+}
+
+const listWorkflowRuns = (root) => {
+  const dir = path.join(root, 'outputs', 'workflows', 'runs')
+  if (!fs.existsSync(dir)) return []
+  const rows = []
+  for (const name of fs.readdirSync(dir)) {
+    try {
+      const run = JSON.parse(fs.readFileSync(path.join(dir, name, 'run.json'), 'utf8'))
+      rows.push({
+        id: run.id, workflow: run.workflow?.name, started_at: run.started_at, seconds: run.seconds, ok: run.ok, error: run.error,
+        verdict: run.verdict, trigger: run.trigger, agent: run.agent ? { provider: run.agent.provider, model: run.agent.model, answer: run.agent.answer } : null,
+        injected: run.injected, folder: path.join(dir, name)
+      })
+    } catch { /* not finished */ }
+  }
+  return rows.sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)))
+}
+
+async function dispatchWorkflows(route, req, res, root, python) {
+  const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+  const post = req.method === 'POST'
+  const schemaScript = path.join(root, 'apps', 'scripts', 'workflow.py')
+
+  if (route === '/api/workflows' && !post) {
+    send(200, { ok: true, workflows: listWorkflows(root), folder: workflowDirs(root).project })
+    return true
+  }
+  if (route === '/api/workflows/one') {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const target = workflowFile(root, url.searchParams.get('source'), url.searchParams.get('file'))
+    if (!target || !fs.existsSync(target)) { send(404, { ok: false, error: 'no such workflow' }); return true }
+    try { send(200, { ok: true, definition: JSON.parse(fs.readFileSync(target, 'utf8')) }) } catch (error) { send(500, { ok: false, error: error.message }) }
+    return true
+  }
+  if (route === '/api/workflows/validate' && post) {
+    const body = await readJson(req)
+    send(200, await runJson(python, schemaScript, 'validate', { definition: body.definition }, root))
+    return true
+  }
+  if (route === '/api/workflows/save' && post) {
+    const body = await readJson(req)
+    const definition = body.definition
+    if (!definition || typeof definition !== 'object') { send(400, { ok: false, error: 'no workflow definition' }); return true }
+    const check = await runJson(python, schemaScript, 'validate', { definition }, root)
+    if (!check.ok) { send(200, { ok: false, errors: check.errors || [check.error] }); return true }
+    const dir = workflowDirs(root).project
+    fs.mkdirSync(dir, { recursive: true })
+    const file = `${workflowSlug(body.file ? String(body.file).replace(/\.json$/, '') : definition.name)}.json`
+    fs.writeFileSync(path.join(dir, file), `${JSON.stringify(definition, null, 2)}\n`)
+    send(200, { ok: true, source: 'project', file, workflows: listWorkflows(root) })
+    return true
+  }
+  if (route === '/api/workflows/delete' && post) {
+    const body = await readJson(req)
+    const target = workflowFile(root, 'project', body.file)
+    if (!target) { send(400, { ok: false, error: 'not a saved workflow' }); return true }
+    if (fs.existsSync(target)) fs.unlinkSync(target)
+    send(200, { ok: true, workflows: listWorkflows(root) })
+    return true
+  }
+  if (route === '/api/workflows/run' && post) {
+    const body = await readJson(req)
+    const target = workflowFile(root, body.source, body.file)
+    if (!target || !fs.existsSync(target)) { send(404, { ok: false, error: 'save the workflow first' }); return true }
+    const busy = [...workflowRuns.values()].find((run) => !run.done)
+    if (busy) { send(409, { ok: false, error: 'a workflow is already running' }); return true }
+    const id = String(++workflowSeq)
+    const script = path.join(root, 'apps', 'scripts', 'workflow_run.py')
+    const child = track(spawn(python, ['-u', script, target, '--out', path.join(root, 'outputs', 'workflows', 'runs')], { cwd: root, windowsHide: true, env: pyEnv() }))
+    const run = { child, lines: [], clients: new Set(), done: false, file: body.file, started_at: new Date().toISOString() }
+    workflowRuns.set(id, run)
+    let buffer = ''
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk.toString()
+      let k
+      while ((k = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, k).trim()
+        buffer = buffer.slice(k + 1)
+        if (!line) continue
+        run.lines.push(line)
+        for (const client of run.clients) client.write(`data: ${line}\n\n`)
+      }
+    })
+    let stderr = ''
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString() })
+    child.on('close', (code) => {
+      run.done = true
+      const tail = JSON.stringify({ exit: code, stderr: stderr.trim().split('\n').slice(-3).join('\n') })
+      run.lines.push(tail)
+      for (const client of run.clients) { client.write(`data: ${tail}\n\n`); client.end() }
+      run.clients.clear()
+      setTimeout(() => workflowRuns.delete(id), 600000)
+    })
+    send(200, { ok: true, id })
+    return true
+  }
+  if (route === '/api/workflows/events') {
+    const url = new URL(req.url, 'http://127.0.0.1')
+    const run = workflowRuns.get(url.searchParams.get('id'))
+    if (!run) { send(404, { ok: false, error: 'no such workflow run' }); return true }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
+    for (const line of run.lines) res.write(`data: ${line}\n\n`)
+    if (run.done) { res.end(); return true }
+    run.clients.add(res)
+    req.on('close', () => run.clients.delete(res))
+    return true
+  }
+  if (route === '/api/workflows/stop' && post) {
+    const body = await readJson(req)
+    const run = workflowRuns.get(String(body.id))
+    if (!run) { send(404, { ok: false, error: 'no such workflow run' }); return true }
+    if (!run.done) { try { run.child.stdin.write('{"cmd": "stop"}\n') } catch { /* gone */ } }
+    send(200, { ok: true })
+    return true
+  }
+  if (route === '/api/workflows/active') {
+    const active = [...workflowRuns.entries()].find(([, run]) => !run.done)
+    send(200, { ok: true, id: active ? active[0] : null, file: active ? active[1].file : null, started_at: active ? active[1].started_at : null })
+    return true
+  }
+  if (route === '/api/workflows/runs') {
+    send(200, { ok: true, runs: listWorkflowRuns(root) })
+    return true
+  }
+  return false
+}
+
 function handleApi(req, res, options) {
   let url
   try {
@@ -363,17 +534,24 @@ function handleApi(req, res, options) {
 
 async function dispatch(url, req, res, options) {
   const { root, python } = options
+  rootDir = root
   const liveScript = path.join(root, 'apps', 'scripts', 'live_twin.py')
   const route = url.pathname
   res.setHeader('Content-Type', 'application/json')
 
   if ((route.startsWith('/api/orion/') || route.startsWith('/api/ai/')) && (await dispatchAi(route, req, res, root))) return
+  if (route.startsWith('/api/workflows') && (await dispatchWorkflows(route, req, res, root, python))) return
 
   // Variable map of the twin (Modelation view), built from the current code on every request
   // Model version (twin/versions.json); registers a new one if the twin code changed
   if (route === '/api/twin/version') {
     res.setHeader('Content-Type', 'application/json')
     res.end(JSON.stringify(await runJson(python, path.join(root, 'apps', 'scripts', 'twin_version.py'), 'status', null, root)))
+    return
+  }
+  // Fault list: Supabase table "faults" when configured, else twin/faults/catalog.py; also refreshes outputs/faults.json
+  if (route === '/api/faults') {
+    res.end(JSON.stringify(await runJson(python, path.join(root, 'apps', 'scripts', 'faults_table.py'), 'json', null, root)))
     return
   }
   if (route === '/api/twin/map') {

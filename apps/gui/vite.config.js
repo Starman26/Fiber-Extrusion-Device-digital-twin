@@ -11,7 +11,9 @@ const { attachApi } = require('./electron/api.cjs')
 const here = fileURLToPath(new URL('.', import.meta.url))
 const ROOT = path.resolve(here, '../..')
 const bundledPython = path.resolve(here, 'build/python/python.exe')
-const python = process.env.PYTHON || (fs.existsSync(bundledPython) ? bundledPython : 'python')
+// The repository's own virtual environment (README, Install), so the app finds numpy and pandas without activating it
+const venvPython = path.join(ROOT, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+const python = process.env.PYTHON || [bundledPython, venvPython].find((p) => fs.existsSync(p)) || 'python'
 
 export default defineConfig({
   plugins: [

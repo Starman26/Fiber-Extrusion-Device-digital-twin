@@ -6,7 +6,7 @@ import { DEFAULT_PROJECT_NAME, saveProjectName, useProjectName } from '../projec
 
 // Panel sizes, folded panels and last tabs the app remembers (not the FrED address)
 const LAYOUT_KEYS = [
-  'ai-sidebar', 'ai-tab', 'playback-variables', 'playback-twin-setup', 'twin-readout',
+  'ai-sidebar', 'ai-tab', 'settings-tab', 'playback-variables', 'playback-twin-setup', 'twin-readout',
   'code-editor-width', 'chart-code-width-twin', 'chart-code-width-app', 'twinMapDetailHeight', 'twinMapDetail',
 ]
 
@@ -101,9 +101,23 @@ function ProjectFolder() {
   )
 }
 
+const TABS = [
+  { id: 'external', label: 'External Connections' },
+  { id: 'project', label: 'Project Settings' },
+  { id: 'internal', label: 'Internal Settings' },
+]
+const TAB_KEY = 'settings-tab'
+
 export default function SettingsView() {
   const { version, history, error } = useTwinVersion()
   const [done, setDone] = useState(false)
+  const [tab, setTab] = useState(() => {
+    try { const saved = localStorage.getItem(TAB_KEY); return TABS.some((item) => item.id === saved) ? saved : 'external' } catch { return 'external' }
+  })
+  const pickTab = (next) => {
+    setTab(next)
+    try { localStorage.setItem(TAB_KEY, next) } catch { /* private mode */ }
+  }
 
   const resetLayout = () => {
     for (const key of LAYOUT_KEYS) {
@@ -116,13 +130,30 @@ export default function SettingsView() {
     <div className="ai-page">
       <div className="view-tabbar shaded unified">
         <h1 className="twin-map-title">Settings</h1>
+        <span className="view-tabs" role="tablist" aria-label="Settings view">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === item.id}
+              className={tab === item.id ? 'on' : ''}
+              onClick={() => pickTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </span>
       </div>
       <div className="ai-view">
         <div className="ai-column">
+          {tab === 'external' && (
           <section className="ai-section">
             <h2 className="ai-heading">Connection</h2>
             <ConnectionChecks />
           </section>
+          )}
+          {tab === 'project' && (<>
           <section className="ai-section">
             <h2 className="ai-heading">Project</h2>
             <ProjectFolder />
@@ -140,6 +171,8 @@ export default function SettingsView() {
               </div>
             </div>
           </section>
+          </>)}
+          {tab === 'internal' && (
           <section className="ai-section">
             <h2 className="ai-heading">Layout</h2>
             <div className="ai-check">
@@ -154,6 +187,7 @@ export default function SettingsView() {
               <button type="button" className="ai-btn" onClick={resetLayout} disabled={done}>Reset layout</button>
             </div>
           </section>
+          )}
         </div>
       </div>
     </div>

@@ -13,7 +13,7 @@ import { buildPanels, inView } from '../chartSpec.js'
 import FailureReaction, { REACTION_VIEW } from './FailureReaction.jsx'
 import AiView from './AiView.jsx'
 import SettingsView from './SettingsView.jsx'
-import { RunTwinBadge, TwinVersionBadge } from './TwinVersion.jsx'
+import { RunTwinBadge } from './TwinVersion.jsx'
 import OrionSignIn from './OrionSignIn.jsx'
 
 const APP_VIEWS = CHART_VIEWS.filter((item) => item.id !== 'failure')
@@ -442,7 +442,6 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
         stored={stored}
         saving={saving}
         onSave={onSave}
-        badge={<RunTwinBadge info={session.twinRun} />}
         middle={viewBar}
         actions={<CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />}
       />
@@ -531,6 +530,7 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
                 {playing ? 'Pause' : 'Play'}
               </button>
               <button type="button" className="playback-pill" onClick={wholeSession}>Whole session</button>
+              <RunTwinBadge info={session.twinRun} up />
             </div>
           )}
         />
@@ -725,7 +725,6 @@ export default function PlayBack() {
           <div className="view-tabbar shaded unified">
             <span className="twin-map-heading">
               <h1 className="twin-map-title">Digital Twin <span>&amp; Physical Device</span></h1>
-              <TwinVersionBadge />
             </span>
             <span className="view-tabs" role="tablist" aria-label="Digital twin view">
               {TWIN_TABS.map((item) => (

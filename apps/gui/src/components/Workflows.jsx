@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import WorkflowCanvas from './WorkflowCanvas.jsx'
+import WorkflowStepEditor, { Field, Num, Select } from './WorkflowStepEditor.jsx'
+import {
+  MACHINES, activeWorkflow, cloneWorkflow, deleteWorkflow, describeEvent, listRuns, listWorkflows, newWorkflow, readWorkflow,
+  runWorkflow, saveWorkflow, stopWorkflow, validateWorkflow, workflowEvents,
+} from '../workflows.js'
+
+function formatWhen(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+const fileOf = (name) => `${String(name || 'workflow').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'workflow'}.json`
+
+// The Workflows tab of the AI view: saved workflows, the canvas of the open one, the step editor, the run log and past runs
+export default function Workflows({ providers }) {
+  const [list, setList] = useState(null)
+  const [folder, setFolder] = useState('')
+  const [open, setOpen] = useState(null)         // {source, file} of the loaded workflow (null: unsaved new one)
+  const [definition, setDefinition] = useState(null)
+  const [dirty, setDirty] = useState(false)
+  const [selected, setSelected] = useState(null)
+  const [errors, setErrors] = useState(null)
+  const [message, setMessage] = useState('')
+  const [run, setRun] = useState(null)           // {id, events: [], status: {index: state}, done, verdict}
+  const [runs, setRuns] = useState(null)
+  const source = useRef(null)
+
+  const refresh = useCallback(() => listWorkflows().then((data) => { setList(data.workflows || []); setFolder(data.folder || '') }).catch(() => setList([])), [])
+  const refreshRuns = useCallback(() => listRuns().then((data) => setRuns(data.runs || [])).catch(() => setRuns([])), [])
+
+  useEffect(() => { refresh(); refreshRuns() }, [refresh, refreshRuns])
+
+  // A run started before this tab was opened (or before a reload) is picked up again
+  useEffect(() => {
+    activeWorkflow().then((data) => { if (data.id) follow(data.id) }).catch(() => {})
+    return () => { source.current?.close() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Step states belong to the steps as they ran: an edit moves the indices, so a finished run's states are cleared
+  const edit = (next) => { setDefinition(next); setDirty(true); setErrors(null); setRun((prev) => (prev?.done ? { ...prev, status: {} } : prev)) }
+  const editStep = (index, step) => edit({ ...definition, steps: definition.steps.map((s, i) => (i === index ? step : s)) })
+  const insertStep = (index, step) => { edit({ ...definition, steps: [...definition.steps.slice(0, index), step, ...definition.steps.slice(index)] }); setSelected(index) }
+  const removeStep = (index) => { edit({ ...definition, steps: definition.steps.filter((_, i) => i !== index) }); setSelected(null) }
+  const moveStep = (from, to) => {
+    if (from === to || from + 1 === to) return
+    const steps = [...definition.steps]
+    const [step] = steps.splice(from, 1)
+    steps.splice(to > from ? to - 1 : to, 0, step)
+    edit({ ...definition, steps })
+    setSelected(to > from ? to - 1 : to)
+  }
+
+  const load = async (row) => {
+    if (dirty && !window.confirm('Discard the unsaved changes of the open workflow?')) return
+    try {
+      const data = await readWorkflow(row.source, row.file)
+      setDefinition(data.definition); setOpen({ source: row.source, file: row.file }); setDirty(false); setSelected(null); setErrors(null); setMessage('')
+      setRun((prev) => (prev?.done ? null : prev))
+    } catch (error) { setMessage(error.message) }
+  }
+  const create = () => {
+    if (dirty && !window.confirm('Discard the unsaved changes of the open workflow?')) return
+    setDefinition(newWorkflow()); setOpen(null); setDirty(true); setSelected(null); setErrors(null); setMessage('')
+  }
+  const save = async (asCopy = false) => {
+    const file = open?.source === 'project' && !asCopy ? open.file : fileOf(definition.name)
+    const data = await saveWorkflow(definition, file)
+    if (!data.ok) { setErrors(data.errors || [data.error]); return false }
+    setOpen({ source: 'project', file: data.file }); setDirty(false); setErrors([]); setList(data.workflows); setMessage(`Saved as ${data.file}`)
+    return true
+  }
+  const check = async () => {
+    const data = await validateWorkflow(definition)
+    setErrors(data.errors || [])
+    setMessage(data.ok ? 'The workflow is valid.' : '')
+  }
+  const remove = async () => {
+    if (!open || open.source !== 'project' || !window.confirm(`Delete ${open.file}?`)) return
+    const data = await deleteWorkflow(open.file)
+    setList(data.workflows || []); setDefinition(null); setOpen(null); setDirty(false); setSelected(null)
+  }
+
+  const follow = (id) => {
+    source.current?.close()
+    setRun({ id, events: [], status: {}, done: false, verdict: null })
+    const es = workflowEvents(id)
+    source.current = es
+    es.onmessage = (event) => {
+      let msg
+      try { msg = JSON.parse(event.data) } catch { return }
+      setRun((prev) => {
+        if (!prev || prev.id !== id) return prev
+        const status = { ...prev.status }
+        if (typeof msg.step === 'number' && msg.step >= 0) {
+          if (msg.status === 'start') status[msg.step] = 'running'
+          else if (msg.status === 'done') status[msg.step] = 'done'
+          else if (msg.status === 'error') status[msg.step] = 'error'
+        }
+        if (msg.status === 'error' || msg.status === 'invalid' || msg.status === 'stopped') for (const k of Object.keys(status)) if (status[k] === 'running') status[k] = 'error'
+        const text = describeEvent(msg)
+        const events = text ? [...prev.events, { t: msg.t_wall, text, bad: /refused|Error|wrong|did not|never/.test(text) }] : prev.events
+        const done = Boolean(msg.end) || msg.exit !== undefined || prev.done
+        return { ...prev, status, events, done, verdict: msg.end ? msg.verdict : prev.verdict, saved: msg.end ? msg.saved : prev.saved }
+      })
+      if (msg.end || msg.exit !== undefined) { es.close(); refreshRuns() }
+    }
+    es.onerror = () => { es.close(); setRun((prev) => (prev && prev.id === id ? { ...prev, done: true } : prev)) }
+  }
+
+  const start = async () => {
+    setMessage('')
+    if (dirty || !open) { if (!(await save())) return }
+    const target = open?.source === 'project' && !dirty ? open : { source: 'project', file: fileOf(definition.name) }
+    try {
+      const data = await runWorkflow(target.source, target.file)
+      if (!data.ok) { setMessage(data.error); return }
+      follow(data.id)
+    } catch (error) { setMessage(error.message) }
+  }
+  const stop = () => { if (run?.id) stopWorkflow(run.id).catch(() => {}) }
+
+  const running = Boolean(run && !run.done)
+  const loadedProviders = useMemo(() => [...(providers || []).filter((p) => p.loaded), { id: 'fake', label: 'Fake (rehearsal, no model)', model_ids: [] }], [providers])
+  const provider = loadedProviders.find((p) => p.id === definition?.agent?.provider)
+  const providerOptions = useMemo(() => {
+    const rows = loadedProviders.map((p) => [p.id, p.label])
+    if (definition?.agent?.provider && !loadedProviders.some((p) => p.id === definition.agent.provider)) rows.unshift([definition.agent.provider, `${definition.agent.provider} (no key saved)`])
+    return rows
+  }, [loadedProviders, definition])
+
+  return (
+    <div className="wf-page">
+      <aside className="wf-list-pane">
+        <div className="ai-heading-row">
+          <h2 className="ai-heading">Workflows</h2>
+          <button type="button" className="ai-btn primary" onClick={create}>New</button>
+        </div>
+        {list === null && <p className="ai-check-detail">Loading…</p>}
+        {list && ['project', 'examples'].map((src) => {
+          const rows = list.filter((row) => row.source === src)
+          if (!rows.length && src === 'examples') return null
+          return (
+            <div key={src} className="wf-group">
+              <h3 className="ai-subheading">{src === 'project' ? 'In this project' : 'Examples'}</h3>
+              {!rows.length && <p className="ai-check-detail">None saved yet. Open an example or press New, then Save.</p>}
+              {rows.map((row) => (
+                <button key={`${row.source}/${row.file}`} type="button" className={`wf-item${open?.source === row.source && open?.file === row.file ? ' on' : ''}`} onClick={() => load(row)}>
+                  <span className="wf-item-name">{row.name}</span>
+                  <span className="ai-check-detail">{row.steps.length} steps · {row.agent?.provider || '?'}{row.agent?.model ? ` · ${row.agent.model}` : ''}</span>
+                </button>
+              ))}
+            </div>
+          )
+        })}
+        {folder && <p className="ai-note">Saved as JSON in <code>{folder}</code>.</p>}
+
+        <div className="ai-heading-row wf-runs-head">
+          <h2 className="ai-heading">Past runs</h2>
+          <button type="button" className="ai-btn" onClick={refreshRuns}>Refresh</button>
+        </div>
+        {runs?.length === 0 && <p className="ai-check-detail">No runs yet.</p>}
+        {runs?.map((row) => (
+          <div key={row.id} className="wf-run-row">
+            <span className="wf-item-name">{row.workflow} <span className={`ai-status ${row.ok ? (row.verdict?.correct ? 'ok' : 'bad') : 'warn'}`}>{!row.ok ? 'failed' : row.verdict ? (row.verdict.correct ? 'correct' : 'wrong') : 'no verdict'}</span></span>
+            <span className="ai-check-detail">
+              {formatWhen(row.started_at)} · {row.agent?.provider}{row.agent?.model ? ` ${row.agent.model}` : ''}
+              {row.verdict && ` · injected ${row.verdict.truth}, said ${row.verdict.said || 'nothing'}`}
+              {row.trigger?.latency_s != null && ` · trigger ${row.trigger.latency_s} s after the fault`}
+              {!row.ok && row.error && ` · ${row.error}`}
+            </span>
+          </div>
+        ))}
+      </aside>
+
+      <div className="wf-main">
+        {!definition && (
+          <div className="wf-welcome">
+            <p className="ai-check-detail">Open a workflow on the left or create a new one. A workflow connects the FrED to its twin, sends the inputs, injects a fault and tells the agent only that something failed.</p>
+          </div>
+        )}
+        {definition && (
+          <>
+            <div className="wf-toolbar">
+              <input className="ai-input wf-name" value={definition.name || ''} aria-label="Workflow name" onChange={(e) => edit({ ...definition, name: e.target.value })} />
+              <Select value={definition.machine || 'fred3'} onChange={(v) => edit({ ...definition, machine: v })} options={MACHINES.map((m) => [m, `machine ${m}`])} />
+              <Select value={definition.agent?.provider || 'fake'} onChange={(v) => edit({ ...definition, agent: { ...definition.agent, provider: v, model: v === 'fake' ? '' : definition.agent?.model || '' } })} options={providerOptions} />
+              {definition.agent?.provider !== 'fake' && (provider?.model_ids?.length
+                ? <Select value={definition.agent?.model || ''} placeholder="model" onChange={(v) => edit({ ...definition, agent: { ...definition.agent, model: v } })} options={provider.model_ids} />
+                : <input className="ai-input wf-model" value={definition.agent?.model || ''} placeholder="model id" spellCheck={false} onChange={(e) => edit({ ...definition, agent: { ...definition.agent, model: e.target.value } })} />)}
+              <span className="wf-spacer" />
+              <button type="button" className="ai-btn" onClick={check}>Validate</button>
+              <button type="button" className="ai-btn" disabled={!dirty && open?.source === 'project'} onClick={() => save(false)}>{open?.source === 'examples' ? 'Save a copy' : 'Save'}</button>
+              {open?.source === 'project' && <button type="button" className="ai-btn" onClick={remove}>Delete</button>}
+              {!running && <button type="button" className="ai-btn primary" onClick={start}>Run</button>}
+              {running && <button type="button" className="ai-btn danger" onClick={stop}>Stop</button>}
+            </div>
+            {open?.source === 'examples' && <p className="ai-note">This is an example: Save a copy puts it in your project, then you can run it.</p>}
+            {message && <p className="ai-note">{message}</p>}
+            {errors?.length > 0 && <ul className="wf-errors">{errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+
+            <div className="wf-work">
+              <WorkflowCanvas
+                steps={definition.steps || []}
+                selected={selected}
+                status={run?.status}
+                onSelect={setSelected}
+                onInsert={insertStep}
+                onRemove={removeStep}
+                onMove={moveStep}
+              />
+              <div className="wf-side">
+                {selected !== null && definition.steps[selected] && (
+                  <WorkflowStepEditor step={definition.steps[selected]} index={selected} onChange={(step) => editStep(selected, step)} />
+                )}
+                {selected === null && (
+                  <div className="wf-editor">
+                    <span className="wf-editor-title">Workflow</span>
+                    <p className="wf-hint">Click a step to edit it, + between steps to insert one, drag a step to move it. Steps run left to right.</p>
+                    <Field label="Max answer tokens"><Num value={definition.agent?.max_tokens ?? 800} min={100} max={8000} step={100} onChange={(v) => edit({ ...definition, agent: { ...definition.agent, max_tokens: v } })} /></Field>
+                    <p className="wf-hint">Agent: {definition.agent?.provider || 'fake'}{definition.agent?.model ? ` · ${definition.agent.model}` : ''}. Keys are managed in the AI providers sidebar.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {run && (
+              <section className="wf-run">
+                <div className="ai-heading-row">
+                  <h2 className="ai-heading">Run {running ? <span className="ai-status wait">running</span> : run.verdict ? <span className={`ai-status ${run.verdict.correct ? 'ok' : 'bad'}`}>{run.verdict.correct ? 'correct' : 'wrong'}</span> : <span className="ai-status warn">ended</span>}</h2>
+                </div>
+                {run.verdict && (
+                  <p className="wf-verdict">
+                    Injected <code>{run.verdict.truth}</code>, the agent said <code>{run.verdict.said || 'nothing'}</code>
+                    {run.verdict.detection_latency_s != null && <> · trigger {run.verdict.detection_latency_s} s after the fault started</>}
+                    {run.saved?.cloud && <> · saved to {run.saved.cloud}</>}
+                  </p>
+                )}
+                <ol className="wf-log">
+                  {run.events.map((e, i) => <li key={i} className={e.bad ? 'bad' : ''}><span className="wf-log-t">{e.t != null ? `${e.t.toFixed(0)} s` : ''}</span>{e.text}</li>)}
+                </ol>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

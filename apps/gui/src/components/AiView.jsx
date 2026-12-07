@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { postJson, refreshSession, useOrionSession } from '../orionSession.js'
 import NewExperimentForm from './NewExperimentForm.jsx'
+import Workflows from './Workflows.jsx'
 
 function formatWhen(value) {
   const date = new Date(value)
@@ -259,6 +260,7 @@ const TAB_KEY = 'ai-tab'
 
 const TABS = [
   { id: 'experiments', label: 'Experiments' },
+  { id: 'workflows', label: 'Workflows' },
   { id: 'ml', label: 'ML' },
   { id: 'results', label: 'Results' },
 ]
@@ -350,7 +352,7 @@ export default function AiView() {
       </aside>
 
       <div className="ai-main">
-       <div className="ai-column">
+       <div className={`ai-column${tab === 'workflows' ? ' wide' : ''}`}>
         {tab === 'experiments' && (
         <section className="ai-section">
           <div className="ai-heading-row">
@@ -380,6 +382,7 @@ export default function AiView() {
           ))}
         </section>
         )}
+        {tab === 'workflows' && <Workflows providers={providers} />}
         {tab === 'ml' && (
           <section className="ai-section">
             <h2 className="ai-heading">ML</h2>

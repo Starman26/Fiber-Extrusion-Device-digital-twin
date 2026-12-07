@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { postJson } from '../orionSession.js'
+import { useFaults } from '../faults.js'
 
 const DEFAULT_PROMPT = 'You will work on {device}. Keep the fiber diameter at {target_mm} ± {tol_mm} mm for {duration} minutes without breaking the fiber.'
 
@@ -10,17 +11,7 @@ export const ARMS = [
   { id: 'D', label: '+ camera + twin', detail: 'everything' },
 ]
 
-const FAULTS = [
-  { id: 'none', effect: 'No fault: baseline run' },
-  { id: 'heater_degraded', effect: 'heater power ×0.6' },
-  { id: 'thermistor_drift', effect: 'temperature reads +8 °C' },
-  { id: 'feed_slip', effect: 'extruder feed ×0.7' },
-  { id: 'bearing_wear', effect: 'spooler power ×0.65' },
-  { id: 'encoder_missed', effect: 'spooler encoder counts ×0.8' },
-  { id: 'fan_degraded', effect: 'fan duty ×0.3' },
-  { id: 'camera_bias', effect: 'camera diameter +0.05 mm' },
-  { id: 'camera_dropout', effect: '60 % of camera frames rejected' },
-]
+const NO_FAULT = { id: 'none', effect: 'No fault: baseline run' }
 
 const EFFORTS = ['low', 'medium', 'high', 'max']
 
@@ -69,6 +60,8 @@ function formatHours(minutes) {
 }
 
 export default function NewExperimentForm({ providers, onCreated, onCancel }) {
+  const catalog = useFaults()
+  const FAULTS = useMemo(() => [NO_FAULT, ...catalog.filter((f) => f.physical).map((f) => ({ id: f.id, effect: f.effect || f.label }))], [catalog])
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT)

@@ -71,10 +71,11 @@ export function useChartSpec(machine) {
   return { specs: chartStore.specs, spec: chartStore.specs.twin, error: chartStore.error, reload: reloadCharts }
 }
 
-export function CodeButton({ open, onClick }) {
+// The one "Code editor" button of every view (the map's own, inside its iframe, copies this look: .code-toggle)
+export function CodeButton({ open, onClick, title = 'Add, remove or change the charts of this panel' }) {
   return (
-    <button type="button" className={`playback-pill chart-code-button${open ? ' active' : ''}`} onClick={onClick} aria-pressed={open} title="Add, remove or change the charts of this panel">
-      <CodeIcon /> Charts code
+    <button type="button" className={`code-toggle chart-code-button${open ? ' on' : ''}`} onClick={onClick} aria-pressed={open} title={title}>
+      <CodeIcon /> Code editor
     </button>
   )
 }
@@ -206,7 +207,7 @@ function ChartPanel({ panel, slot, t, viewRange, idx, height, onTarget, setOnTar
 export function ChartsWanted({ file }) {
   return (
     <div className="charts-wanted">
-      <span>No charts in this row yet. Add one with <b>Charts code</b> ({file}): a <code>Chart</code> with its <code>Trace</code>s, then save.</span>
+      <span>No charts in this row yet. Add one with <b className="code-mention"><CodeIcon /> Code editor</b> ({file}): a <code>Chart</code> with its <code>Trace</code>s, then save.</span>
     </div>
   )
 }

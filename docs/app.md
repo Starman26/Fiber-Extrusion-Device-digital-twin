@@ -24,3 +24,14 @@ in the app's `outputs/`; code editor backups go to the project's `outputs/`, whi
 gets the Modelation block diagram from its `twin.json` graph and the `@` names of its blocks and signals; the loop
 overview and the variable map describe the FrED twin (`sync.py`, `model_definition.py`, faults) and are not shown
 for it. The Digital Twin panel and its charts still expect the FrED twin.
+
+## The fault list
+
+"Send failure" in the Digital Twin panel, the fault scenarios of the AI experiment form and the agent workflows read
+one list: the Supabase table `faults` when the app's project has it (`supabase/faults.sql` creates and seeds it), else
+`twin/faults/catalog.py`. Editing the table in the Supabase dashboard is how you add or remove faults; the app
+fetches it on each panel load (`GET /api/faults`) and passes it to the twin processes it starts. See
+[Faults and agent workflows](workflows.md).
+
+The AI view has a Workflows tab: a canvas where agent workflows are drawn, edited, run on the FrED and scored. See
+[Faults and agent workflows](workflows.md#in-the-app).

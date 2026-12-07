@@ -7,8 +7,8 @@ function when(value) {
   return date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-// Pill that opens a small panel under it; closes on an outside click or Escape
-function BadgePopover({ label, title, className = '', children }) {
+// Pill that opens a small panel under it (above it with up, for a bottom bar); closes on an outside click or Escape
+function BadgePopover({ label, title, className = '', up = false, children }) {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
   useEffect(() => {
@@ -20,7 +20,7 @@ function BadgePopover({ label, title, className = '', children }) {
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', key) }
   }, [open])
   return (
-    <span className="twin-version" ref={box}>
+    <span className={`twin-version${up ? ' up' : ''}`} ref={box}>
       <button type="button" className={`twin-version-pill ${className}`} title={title} aria-expanded={open} onClick={() => setOpen(!open)}>
         {label}
       </button>
@@ -123,12 +123,12 @@ function SavedVersions() {
   )
 }
 
-// Version of the twin model the code has now (Digital Twin title bar)
-export function TwinVersionBadge() {
+// Version of the twin model the code has now (Digital Twin bottom bar, next to Run twin; Settings)
+export function TwinVersionBadge({ up = false }) {
   const { version, history, error } = useTwinVersion()
   if (!version) return error ? <span className="twin-version-pill muted" title={error}>v?</span> : null
   return (
-    <BadgePopover label={`v${version}`} title="Twin model version and its history">
+    <BadgePopover label={`v${version}`} title="Twin model version and its history" up={up}>
       <p className="twin-version-head">Twin model <strong>v{version}</strong></p>
       <p className="twin-version-note">A new version is registered automatically when the twin code (twin/, except charts) changes. History in twin/versions.json.</p>
       <ol className="twin-version-list">
@@ -139,15 +139,15 @@ export function TwinVersionBadge() {
   )
 }
 
-// Which twin a recorded run has (App title bar): version, run type and the twin measurements in the file
-export function RunTwinBadge({ info }) {
+// Which twin a recorded run has (App bottom bar, next to Play): version, run type and the twin measurements in the file
+export function RunTwinBadge({ info, up = false }) {
   const { history } = useTwinVersion()
   if (!info) return <span className="twin-version-pill muted" title="This session has no digital twin data">device only</span>
   const label = info.version ? `twin ${info.version}` : 'twin · unversioned'
   const entry = info.version ? findVersion(history, info.version) : null
   const run = info.run === 'alone' ? 'Twin alone (simulation)' : info.run === 'shadow' ? 'FrED + twin (shadow)' : 'Twin'
   return (
-    <BadgePopover label={label} title="Digital twin of this run" className={info.version ? '' : 'muted'}>
+    <BadgePopover label={label} title="Digital twin of this run" className={info.version ? '' : 'muted'} up={up}>
       <p className="twin-version-head">{run} · <strong>{info.version || 'unversioned'}</strong></p>
       {!info.version && <p className="twin-version-note">Recorded before twin versions were tracked.</p>}
       {entry && <ol className="twin-version-list"><VersionEntry entry={entry} /></ol>}

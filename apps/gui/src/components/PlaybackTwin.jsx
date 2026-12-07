@@ -8,7 +8,9 @@ import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
 import ChartFocus from './ChartFocus.jsx'
 import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFred, startLive } from '../liveTwin.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
+import { faultLabel, useFaults } from '../faults.js'
 import { fetchTwinVersion } from '../twinVersion.js'
+import { TwinVersionBadge } from './TwinVersion.jsx'
 
 const MODES = [['closed', 'Close loop'], ['open', 'Open loop'], ['off', 'Off']]
 
@@ -711,19 +713,6 @@ function FiberPhase({ data, canLabel, note, onPhase }) {
   )
 }
 
-// Same as twin/faults/catalog.py. Last field: physical support (apps/fred3/python/twin/faults.py)
-const FAULT_CATALOG = [
-  ['heater_degraded', 'Thermal', 'Heater degraded (60 % power)', true],
-  ['thermistor_drift', 'Thermal', 'Temperature sensor drift (+8 °C)', true],
-  ['feed_slip', 'Extruder', 'Feed slip / starvation (30 % lost)', true],
-  ['nozzle_clog', 'Extruder', 'Partial nozzle clog (50 %)', false],
-  ['bearing_wear', 'Winding', 'Take-up bearing wear (drive x0.65)', true],
-  ['encoder_missed', 'Winding', 'Encoder missing pulses (20 %)', true],
-  ['belt_slip', 'Winding', 'Belt slip (20 %)', false],
-  ['fan_degraded', 'Cooling', 'Fan degraded (30 % airflow)', true],
-  ['camera_bias', 'Measurement', 'Camera calibration offset (+0.05 mm)', true],
-  ['camera_dropout', 'Measurement', 'Camera dropping frames (60 %)', true],
-]
 const FAULT_STATUS = { queued: 'Queued', active: 'Active', done: 'Done', cancelled: 'Cancelled' }
 const mmss = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '—')
 
@@ -731,10 +720,11 @@ function FailurePanel({ queue, note, canPhysical, physicalWhy, now, onSend, onCa
   const [kind, setKind] = useState('')
   const [inTwin, setInTwin] = useState(true)
   const [physical, setPhysical] = useState(true)
-  const item = FAULT_CATALOG.find(([id]) => id === kind)
-  const physicalOk = canPhysical && item?.[3]
-  const physicalOff = !canPhysical ? physicalWhy : !item ? 'Pick a failure to enable the physical FrED' : !item[3] ? 'This failure exists only in the twin' : ''
-  const options = FAULT_CATALOG.map(([id, group, label, phys]) => [id, `${group} · ${label}${phys ? '' : ' (twin only)'}`])
+  const catalog = useFaults()
+  const item = catalog.find((f) => f.id === kind)
+  const physicalOk = canPhysical && item?.physical
+  const physicalOff = !canPhysical ? physicalWhy : !item ? 'Pick a failure to enable the physical FrED' : !item.physical ? 'This failure exists only in the twin' : ''
+  const options = catalog.map((f) => [f.id, `${f.group} · ${f.label}${f.physical ? '' : ' (twin only)'}`])
   const send = () => {
     if (!kind) return
     onSend(kind, { twin: inTwin || !physicalOk || !physical, physical: Boolean(physicalOk && physical) })
@@ -1207,7 +1197,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       }
       if (msg.faults) { setFaultQueue(msg.faults); return }
       if (msg.fault_ack !== undefined) {
-        if (msg.fault_ack) setFaultNote({ ok: true, text: `The FrED is playing: ${FAULT_CATALOG.find(([id]) => id === msg.fault_ack)?.[2] ?? msg.fault_ack}` })
+        if (msg.fault_ack) setFaultNote({ ok: true, text: `The FrED is playing: ${faultLabel(msg.fault_ack)}` })
         return
       }
       if (msg.refused) {
@@ -1395,6 +1385,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               {!running && (data || paused) && (
                 <button type="button" className="playback-pill" onClick={clearTwin}>Clear twin</button>
               )}
+              <TwinVersionBadge up />
             </div>
           )}
         />

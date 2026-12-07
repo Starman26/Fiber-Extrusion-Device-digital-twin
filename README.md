@@ -22,17 +22,30 @@ docs/                   the documentation, by topic
 
 ## Install
 
-Python 3.10 or newer, from the repository root (PowerShell on Windows; the same commands with `.venv/bin` elsewhere):
+On a new computer you need [Git](https://git-scm.com), [Python](https://www.python.org/downloads/) 3.10 to 3.13 (tick
+"Add python.exe to PATH") and [Node](https://nodejs.org) 22 LTS (20.19 or newer works). Then, in PowerShell:
 
 ```powershell
+git clone https://github.com/Starman26/Fiber-Extrusion-Device-digital-twin.git
+cd Fiber-Extrusion-Device-digital-twin
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
+npm install
+npm run dev
 ```
 
+`npm install` also installs the app's packages (`apps/gui`), and `npm run dev` opens the Digital Twin Modeler using the
+`.venv` above. If PowerShell says running scripts is disabled, type `npm.cmd` instead of `npm`. On Linux or macOS the
+Python commands use `.venv/bin/python`.
+
+Saved experiments, the editable fault list and workflow results need Supabase: copy `apps/gui/.env.example` to
+`apps/gui/.env.local` and fill the project URL and publishable key. Without it the app runs on local files only.
+Model API keys are entered in the app's AI view and stay on that computer.
+
 Without the repository, `pip install digital-twin-modeler fred-twin` gives the library, `dtm` and the FrED twin
-with its template (PyPI; `pip install . ./twin` installs the same from this checkout). The app needs Node 20 or
-newer: `npm install` in `apps/gui`; its Windows installer is `DigitalTwinModeler-Setup.exe` on the releases page.
-The machine side has its own `apps/fred3/requirements.txt` (PySide6; Python 3.12 or 3.13).
+with its template (PyPI; `pip install . ./twin` installs the same from this checkout). The app's Windows installer is
+`DigitalTwinModeler-Setup.exe` on the releases page. The machine side has its own `apps/fred3/requirements.txt`
+(PySide6; Python 3.12 or 3.13); its images are stored with Git LFS (`git lfs pull`).
 
 ## Quickstart
 
@@ -69,6 +82,7 @@ then, in another terminal at the repository root, `python -m twin.shadow --host 
 - [Charts and the code editors](docs/charts.md): `Dashboard`, `Chart`, `Trace`; the `@` references and preset blocks of the editors.
 - [Machine side and the live twin](docs/machine.md): `apps/fred3`, the firmware, the Debian package, the shadow twin, the machine contract.
 - [The app](docs/app.md): the three tabs and opening a project in it.
+- [Faults and agent workflows](docs/workflows.md): the editable fault table in Supabase, the workflow JSON and its runner.
 - [Model status, identification and references](docs/validation.md): what is level 1 and level 0, the MATLAB reference model, the fits.
 - [Example sessions](examples/sessions/README.md).
 
