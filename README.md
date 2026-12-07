@@ -1,108 +1,90 @@
-﻿# FrED Digital Twin
+# FrED Digital Twin · Digital Twin Modeler
 
-A digital twin under development for **FrED (Fiber Extrusion Device, MIT / Tecnológico de Monterrey)**, as part of the **NERVE** project.
+A digital twin of **FrED (Fiber Extrusion Device, MIT / Tecnológico de Monterrey)**, built for the **NERVE** project,
+and the small library it runs on. The twin simulates the machine from its subsystem models, injects parameterized
+faults, follows the real machine row by row through its observers, and generates run-to-failure data in the spirit
+of Saxena et al. (2008).
 
-The project aims to simulate device behavior through subsystem models, introduce parameterized faults, and generate run-to-failure datasets, drawing on the methodology described by Saxena et al. (2008).
+Everything a copy of this repository needs is inside it: the library and the `dtm` command, the FrED twin and its
+`dtm new` template, the desktop app, the machine side that runs on the Raspberry Pi (with a fake hardware mode),
+the ESP32 firmware, two example sessions and the tests.
 
-## Objectives
+```
+digital_twin_modeler/   the library: Block, TwinGraph, observers, Dashboard; dtm new / check / run / studio / shadow / validate
+twin/                   the FrED twin (fred-twin package): graph.py, model, control loops, observers, charts, contract, shadow
+apps/gui/               the Digital Twin Modeler app (Electron + React); apps/scripts/ its Python backend
+apps/fred3/             the FrED 3.0 GUI with the twin built in (Raspberry Pi), firmware/, tools/, Debian packaging
+apps/device/            logger of the older MIT FrED
+examples/sessions/      two session CSVs to replay and open in the app
+validation/             the test suite (pytest), recorded experiments, MATLAB identification scripts
+docs/                   the documentation, by topic
+```
 
-- **Subsystem simulation:** model FrED components and their interactions.
-- **Fault injection:** introduce degradation scenarios through configurable parameters.
-- **Dataset generation:** produce simulated degradation trajectories for fault analysis and prognostics model development.
+## Install
 
-## Current Status
-
-**Under development · Level 1 for the hot-end and the DC motor, level 0 for the rest.**
-
-The heater (eq. 70 of *FrED_modeling.pdf*, with delayed losses) and the DC motor (static duty-to-rpm line with dead
-zone and a first-order lag) carry parameters identified on the MIT FrED of Work Station 8 on 2026-10-05
-(`validation/data/exp1_thermal_fit.json`, `exp2b_motor_fit.json`). The default control profile is that machine's GUI
-(`twin/control/mit_loops.py`); the V3.0 firmware loops remain available with `machine="v3"`. Feed, nozzle flow,
-spool and camera are still level 0 with firmware constants or assumptions, pending the extrusion experiments.
-
-## Installation
-
-From the repository root, run in PowerShell:
+Python 3.10 or newer, from the repository root (PowerShell on Windows; the same commands with `.venv/bin` elsewhere):
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-## Tests
+Without the repository, `pip install digital-twin-modeler fred-twin` gives the library, `dtm` and the FrED twin
+with its template (PyPI; `pip install . ./twin` installs the same from this checkout). The app needs Node 20 or
+newer: `npm install` in `apps/gui`; its Windows installer is `DigitalTwinModeler-Setup.exe` on the releases page.
+The machine side has its own `apps/fred3/requirements.txt` (PySide6; Python 3.12 or 3.13).
 
-Run the test suite:
+## Quickstart
+
+**A twin project of your own.** `dtm new` copies the FrED twin into a folder that is yours to edit, with the
+skeleton of its dashboards and a test; `dtm check` says what is wired to what:
+
+```powershell
+dtm new my-fred --machine fred3
+cd my-fred; dtm check; dtm run --t-end 600; dtm studio
+```
+
+**Replay a recorded session with the shadow twin.** The free twin runs on the session's inputs, the synced one is
+corrected by its sensors:
+
+```powershell
+python -m twin.shadow --replay examples/sessions/mit_ig_20261022.csv --speed 10 --no-stdin --save outputs/shadow.csv
+```
+
+**The app.** `npm run dev` in `apps/gui` opens the Digital Twin Modeler: open a session CSV in the App tab
+(`examples/sessions`), run the twin live in the Digital Twin tab, edit the model and the charts in the code editors.
+
+**The whole loop on one PC, machine simulated.** The FrED 3.0 GUI runs with fake hardware and the twin follows it:
+
+```powershell
+cd apps\fred3; python -m venv .venv; .venv\Scripts\pip install -r requirements.txt; .venv\Scripts\python main.py --fake
+```
+
+then, in another terminal at the repository root, `python -m twin.shadow --host 127.0.0.1` or Connect to
+127.0.0.1 in the app's Digital Twin tab.
+
+## Documentation
+
+- [The library and `dtm`](docs/library.md): blocks, graphs, `graph.observe`, projects, `twin.json`, the public API, `dtm studio`, versions.
+- [Charts and the code editors](docs/charts.md): `Dashboard`, `Chart`, `Trace`; the `@` references and preset blocks of the editors.
+- [Machine side and the live twin](docs/machine.md): `apps/fred3`, the firmware, the Debian package, the shadow twin, the machine contract.
+- [The app](docs/app.md): the three tabs and opening a project in it.
+- [Model status, identification and references](docs/validation.md): what is level 1 and level 0, the MATLAB reference model, the fits.
+- [Example sessions](examples/sessions/README.md).
+
+## Tests
 
 ```powershell
 .\.venv\Scripts\python -m pytest -q
 ```
 
-## Reference model (MATLAB port)
+`validation/` holds the suite (library, FrED twin, machine contract, example sessions, the FrED 3.0 checks that
+need no Qt). The app's unit tests run with `node --test src/*.test.js` in `apps/gui`. The GitHub workflow
+`tests.yml` runs both on every push. Releases are tags: `v<version>` publishes the library to PyPI and
+`fred-twin-v<version>` the FrED twin (`pypi.yml`, trusted publishing), `app-v<version>` builds the Windows installer
+(`app-installer.yml`) and `fred3-v<version>` the Raspberry Pi package (`fred3-deb.yml`).
 
-`twin/physics/fred_model.py` ports `modelo_FrED.m` (Ángeles & Ponce): the five ODEs of *FrED_modeling.pdf*
-(eqs. 68-72) in SI units with the delayed hot-end state. It reuses the level-1 functions of `twin/physics`.
+## License
 
-```powershell
-python apps/scripts/run_reference_model.py                 # MATLAB inputs, prints a table, saves outputs/reference_model.csv and .png
-python apps/scripts/run_reference_model.py --um 1 --uh 0.8
-```
-
-To check the port against MATLAB once, export `validation/data/matlab_reference.csv` with the snippet in the
-script's docstring; `validation/test_reference_model.py` compares both and is skipped while the file is absent.
-
-## Parameter identification (MATLAB)
-
-`validation/matlab/` reproduces the level-1 fits from the recorded experiments, no toolboxes needed:
-
-- `identify_thermal.m`: eq. 70 by linear least squares (`A \ b`) on the smoothed dT/dt of experiment 1, with the
-  delay chosen by grid search on the replay error (K2 0.92 C/s, hA/Cth 0.00092 1/s, K1 3.8e-12, tau 20 s,
-  replay RMSE 1.4 C vs 39 C with the MATLAB placeholders).
-- `identify_motor.m`: static line `rpm = 0.469 duty + 13.1` from the open-loop plateaus of the spooler
-  (`polyfit`) and the time constant per step by a first-order fit (0.3-0.5 s on the clean steps).
-- `read_fred_sections.m`: reader for the sectioned CSV that the GUI downloads.
-
-Each script prints the fit, writes `validation/data/*_fit_matlab.json` and saves a figure next to itself.
-Run them from MATLAB with the folder as current directory, or from a shell:
-
-```powershell
-matlab -batch "cd('validation/matlab'); identify_thermal; identify_motor"
-```
-
-## App
-
-`npm run dev` (from `apps/gui`) opens the Digital Twin Modeler. `npm run dist` builds the Windows installer.
-
-- **App**: playback of a session CSV recorded on the device (`data_retrieval.py`): temperature heatmap and charts,
-  actuator and extrusion analysis, diameter gauge with on-target / anomaly / step filters, and correlation analysis.
-  Sessions can be saved to and opened from Supabase (`apps/gui/.env.example` lists the variables).
-- **Digital Twin**: runs the twin live (`apps/scripts/live_twin.py`) while you change setpoints, loop modes, PWM,
-  fan and extrusion, like operating the real GUI. Set `PYTHON` to pick the interpreter.
-- **Teleop**: placeholder.
-
-## Live twin of the real FrED
-
-`twin/sync.py` keeps the twin synchronized with the machine, row by row, from the `data_retrieval.py` columns:
-
-- **free twin** (`*_twin`): driven only by the run inputs read from each row (setpoints, gains, loop modes, feed, fan;
-  numbers after 2 s unchanged, modes at once). `residual_mm` = IG-028 - free twin grows when the machine drifts.
-- **synced twin** (`*_sync`): the same plus `DiameterObserver`, which pulls the spinline state towards the IG-028
-  (`tau_fast` 3 s) and learns the level offset `k_sync` (`tau_slow` 120 s, only once inputs and fiber have been steady
-  for 120 s).
-- The twin clock is the device clock (`t_s` of each row), so a live run and a replay of its CSV give the same result.
-
-On the three IG runs (2026-10-22 00:23 and 22:06, 2026-11-03), RMSE against the IG-028 median of 10 s: free twin
-0.067-0.21 mm, synced twin 0.023-0.067 mm (correlation 0.53-0.87). With the IG hidden for the last 15 min the synced
-twin predicts 0.052-0.063 mm against 0.057-0.069 mm for the free twin. The live path reproduces the offline
-`compare_json` free twin within 0.001 mm on average.
-
-```powershell
-python apps/scripts/shadow_twin.py --host <pi-ip>                       # live: the Pi runs fred-device-mod (twin_link, port 5555)
-python apps/scripts/shadow_twin.py --replay <session.csv> --speed 10 --no-stdin --save outputs/shadow.csv
-```
-
-`shadow_twin.py` prints the `live_twin.py` protocol (one JSON object per line: `ok`, then `{"t", "row", "label"}` per
-device row, `applied` on input changes, `end`), so the viewer can draw it as a live run.
-
-## Methodological Reference
-
-Saxena et al. (2008). Reference for the degradation simulation and run-to-failure data generation approach.
+MIT (`LICENSE`), except the FrED 3.0 GUI source redistributed in `apps/fred3`, which belongs to the FrED team: see
+the note at the end of `LICENSE`.

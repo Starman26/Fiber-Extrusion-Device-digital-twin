@@ -1,0 +1,33 @@
+# Builds the Windows installer of the Digital Twin Modeler app (apps/gui, npm run dist: vite build, bundled Python
+# with the twin backend, smoke test of the local server, electron-builder NSIS) and attaches
+# DigitalTwinModeler-Setup.exe to the GitHub release of a tag app-v<version>. "Run workflow" builds it from any
+# branch and keeps it as an artifact.
+name: App installer
+
+on:
+  push:
+    tags: ["app-v*"]
+  workflow_dispatch:
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/gui/package-lock.json
+      - run: npm ci
+        working-directory: apps/gui
+      - run: npm run dist
+        working-directory: apps/gui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DigitalTwinModeler-Setup
+          path: apps/gui/release/DigitalTwinModeler-Setup.exe
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: apps/gui/release/DigitalTwinModeler-Setup.exe
