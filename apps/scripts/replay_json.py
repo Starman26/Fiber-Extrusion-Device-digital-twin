@@ -15,28 +15,13 @@ import pandas as pd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
+from apps.scripts.twin_project import PROJECT  # noqa: E402,F401
 
 from validation import real_data
 
-GROUPS = {
-    "mode": ["device_started", "heater_open_loop_enabled", "dc_motor_open_loop_enabled", "dc_motor_close_loop_enabled",
-             "camera_feedback_enabled"],
-    "setpoints": ["target_temperature_C", "temperature_setpoint", "target_diameter_mm", "diameter_setpoint",
-                  "motor_setpoint_rpm", "rpm_setpoint", "extrusion_motor_rpm", "feed_rpm", "fan_duty_pct", "fan_duty",
-                  "heater_open_loop_pwm_pct", "dc_motor_open_loop_pwm_pct"],
-    "gains": ["temperature_kp", "temperature_ki", "temperature_kd", "motor_kp", "motor_ki", "motor_kd"],
-    "temperature": ["temperature_raw_C", "temperature_filtered_C", "temperature_raw", "measured_temperature",
-                    "temperature_setpoint_logged_C", "heater_duty_pct", "heater_duty", "temperature_loop_dt_s",
-                    "temperature_loop_time_s"],
-    "spooler": ["spooler_rpm", "spooler_rpm_open_loop", "spooler_setpoint_rpm", "spooler_duty_pct", "measured_rpm",
-                "motor_duty", "spooler_loop_dt_s", "spooler_loop_time_s"],
-    "diameter": ["diameter_mm", "diameter_px", "diameter_setpoint_logged_mm", "diameter_time_s", "measured_diameter",
-                 "diameter_coefficient_mm_per_px"],
-    "camera": ["cam_erode", "cam_dilate", "cam_gaussian", "cam_binary", "cam_canny_lower", "cam_canny_upper",
-               "cam_hough_threshold"],
-    "logged": ["extruder_rpm_logged", "fan_duty_logged_pct", "hw_time_s"],
-    "counters": ["n_temperature", "n_diameter", "n_spooler", "n_spooler_open_loop", "n_fan"],
-}
+from twin.contract import CONTRACT
+
+GROUPS = CONTRACT.groups       # column groups of the viewers (twin/contract.json)
 
 
 def clean(values):

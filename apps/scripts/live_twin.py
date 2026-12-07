@@ -21,6 +21,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
+from apps.scripts.twin_project import PROJECT  # noqa: E402,F401
 
 from twin import FrEDTwin
 from twin.pipeline.twin import SETTABLE

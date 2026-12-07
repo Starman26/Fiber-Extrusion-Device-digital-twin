@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FrED Digital Twin · Variable map</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 12px "Segoe UI", system-ui, sans-serif; color: #1a1a1a; background: #fff; }
+  header { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 6px 12px; min-height: 35px; box-sizing: border-box; background: #efeff1; border-bottom: 1px solid #a8a8af; }
+  header h1 { margin: 0 8px 0 0; color: #0f0f10; font: 400 16px/1.3 'Raleway', 'Segoe UI', sans-serif; letter-spacing: -0.01em; }
+  header h1 span { font-weight: 200; }
+  /* inside the app: its Code editor / Reload buttons live at the right end of this bar (one bar per view) */
+  .app-actions { display: flex; gap: 6px; margin-left: auto; }
+  .app-actions button { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; border-color: transparent; background: #fff; }
+  .app-actions button:hover { border-color: #c4c4c9; }
+  .app-actions button.on { background: #4a4a50; border-color: #4a4a50; color: #fff; }
+  .app-actions svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  /* same height as the app's code editor bar: 6px padding + 22px controls */
+  header :is(button, select, input[type=text]) { height: 22px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+  select, input[type=text], button { font: inherit; padding: 4px 8px; border: 1px solid #c4c4c9; border-radius: 2px; background: #fff; }
+  button { cursor: pointer; }
+  /* line legend: its own bar on top of the bottom panel, above "Click any variable" */
+  .legend { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; min-height: 28px; padding: 4px 12px; box-sizing: border-box; background: #efeff1; border-bottom: 1px solid #e4e4e7; color: #566074; }
+  .legend i { display: inline-block; width: 22px; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+  main { flex: 1; overflow: auto; min-height: 0; }
+  #canvas { position: relative; display: grid; grid-template-columns: 230px 270px 270px 360px 270px; column-gap: 85px; padding: 0 36px 36px; width: max-content; }
+  .stage > h2 { position: sticky; top: 0; z-index: 3; margin: 0 0 10px; padding: 8px 10px; font-size: 12px; background: #4a4a50; color: #fff; border-radius: 0 0 2px 2px; }
+  .card { background: #fff; border: 1px solid #c4c4c9; border-radius: 2px; margin-bottom: 14px; overflow: hidden; }
+  .card > h3 { margin: 0; padding: 5px 8px; font-size: 12px; background: #efeff1; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+  .card > h3 small { display: block; font-weight: 400; color: #6b6b70; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr); padding: 3px 8px; border-top: 1px solid #e6e9ef; cursor: pointer; background: #fff; position: relative; z-index: 2; }
+  .row b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row code { color: #647089; font: 11px "Segoe UI", system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row:hover { background: #eef1f0; }
+  .row.sel { background: #4d6879; color: #fff; }
+  .row.sel code { color: #e3e4ce; }
+  .row.up { background: #c9d2d1; }
+  .row.down { background: #f2ded3; }
+  .row.cmp { background: #e3e4ce; }
+  .row.hit { outline: 2px solid #4d6879; outline-offset: -2px; }
+  #canvas.focus .row:not(.sel):not(.up):not(.down):not(.cmp) { opacity: .42; }
+  svg { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 1; overflow: visible; }
+  path { fill: none; stroke: #7b8597; stroke-width: 1; opacity: .22; }
+  path.feedback { stroke-dasharray: 5 4; }
+  path.compare, path.fault { display: none; }
+  .focus path { opacity: .04; }
+  .focus path.up { stroke: #4d6879; stroke-width: 1.8; opacity: .95; }
+  .focus path.down { stroke: #e0b39c; stroke-width: 2.2; opacity: .95; }
+  .focus path.compare.on { display: inline; stroke: #a8ab86; stroke-width: 1.8; stroke-dasharray: 2 3; opacity: 1; }
+  .focus path.fault.on { display: inline; stroke: #a8654d; stroke-width: 1.4; opacity: .8; }
+  footer { position: relative; display: flex; flex-direction: column; height: var(--panel-h, min(250px, 32vh)); max-height: calc(100vh - 100px); flex: none; background: #fff; border-top: 1px solid #a8a8af; }
+  #grip { position: absolute; left: 0; right: 0; top: -4px; height: 9px; z-index: 5; cursor: ns-resize; touch-action: none; }
+  #grip::after { content: ""; position: absolute; left: 50%; top: 6px; width: 40px; height: 3px; margin-left: -20px; border-radius: 2px; background: #c4c4c9; }
+  #grip:hover::after, #grip:focus-visible::after, #grip.dragging::after { background: #4a4a50; }
+  #grip:focus-visible { outline: none; }
+  #detail { flex: 1; min-height: 0; overflow: auto; padding: 10px 52px 10px 16px; }
+  #fold { position: absolute; top: 34px; right: 12px; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #647089; }
+  #fold:hover { background: #f3f5f8; color: #1a1a1a; }
+  #fold svg { position: static; width: 14px; height: 14px; }
+  #fold path { stroke: currentColor; stroke-width: 1.4; opacity: 1; }
+  footer.collapsed { height: 68px; }
+  footer.collapsed #detail { overflow: hidden; }
+  footer.collapsed #detail > :not(h2) { display: none; }
+  footer h2 { margin: 0 0 6px; font-size: 14px; }
+  .cols { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 20px; }
+  footer h4 { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; color: #647089; }
+  pre { margin: 0; padding: 8px; background: #f4f4f5; border-radius: 2px; white-space: pre-wrap; font: 12px "Segoe UI", system-ui, sans-serif; }
+  .chip { display: inline-block; margin: 0 4px 4px 0; padding: 2px 7px; border-radius: 2px; background: #ececee; cursor: pointer; font: 11px "Segoe UI", system-ui, sans-serif; }
+  .chip.dev { background: #4a4a50; color: #fff; }
+  table { border-collapse: collapse; width: 100%; }
+  td { border-top: 1px solid #e6e9ef; padding: 2px 6px 2px 0; vertical-align: top; }
+  .muted { color: #647089; }
+  [hidden] { display: none !important; }
+  #loop { flex: 1; min-height: 0; overflow: auto; background: #fff; }
+  #diagram { position: relative; width: 1320px; height: 800px; margin: 0 auto; }
+  #diagram svg { z-index: 1; }
+  #diagram svg path.wire { fill: none; stroke-width: 1.4; opacity: 1; display: inline; }
+  .layer { position: absolute; border: 1px dashed #c4c4c9; border-radius: 2px; }
+  .layer span { position: absolute; top: -30px; left: -1px; right: -1px; padding: 6px 10px; border-radius: 2px; background: #4a4a50; color: #fff; font-size: 12px; }
+  .box { position: absolute; z-index: 2; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #c4c4c9; border-radius: 2px; background: #fff; font-size: 12px; }
+  .box.click { cursor: pointer; }
+  .box.click:hover { border-color: #8a8a92; }
+  .box h3 { margin: 0; padding: 6px 10px; background: #efeff1; border-bottom: 1px solid #a8a8af; font-size: 13px; }
+  .box .body { padding: 5px 10px; }
+  .box math { font-size: 14px; }
+  .box .line { margin: 5px 0; }
+  .box .small { color: #647089; font-size: 11px; }
+  .tag { position: absolute; z-index: 3; transform: translate(-50%, -50%); padding: 1px 6px; background: #fff; color: #647089; font-size: 11px; white-space: nowrap; text-align: center; }
+  path.loop-meas, .focus path.loop-meas { display: inline; stroke: #4d6879; stroke-width: 2; opacity: .85; stroke-dasharray: none; }
+  path.loop-est, .focus path.loop-est { display: inline; stroke: #8ea29f; stroke-width: 2; opacity: .85; stroke-dasharray: 6 4; }
+  path.loop-fix, .focus path.loop-fix { display: inline; stroke: #c58f75; stroke-width: 2; opacity: .85; stroke-dasharray: 6 4; }
+  #blocks { flex: 1; min-height: 0; overflow: auto; background: #fff; }
+  #projectNote { margin: 10px 16px 0; font-size: 12px; color: #6b6b70; }
+  #projectName { font-size: 12px; color: #6b6b70; }
+  #blockDiagram { position: relative; margin: 0 auto; }
+  #blockDiagram svg { z-index: 1; }
+  #blockDiagram path.bwire { fill: none; stroke: #7b8597; stroke-width: 1.2; opacity: .85; display: inline; }
+  #blockDiagram path.bwire.late { stroke-dasharray: 5 4; }
+  #blockDiagram.hover path.bwire { opacity: .1; }
+  #blockDiagram.hover path.bwire.up { stroke: #4d6879; stroke-width: 1.8; opacity: 1; }
+  #blockDiagram.hover path.bwire.down { stroke: #e0b39c; stroke-width: 2.2; opacity: 1; }
+  #blockDiagram marker polygon { opacity: 1; }
+  .blk { position: absolute; z-index: 2; border: 1px solid #c4c4c9; border-radius: 2px; background: #fff; }
+  .blk:hover, .blk:focus-visible { border-color: #4d6879; outline: none; }
+  .blk h3 { margin: 0; padding: 4px 8px; height: 24px; background: #efeff1; border-bottom: 1px solid #a8a8af; font-size: 12px; white-space: nowrap; }
+  .blk h3 small { color: #647089; margin-left: 6px; font-size: 11px; }
+  .blk span { position: absolute; font-size: 11px; line-height: 18px; color: #566074; white-space: nowrap; }
+  .blk i { position: absolute; width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 6px solid #7b8597; }
+  .blk.inport { border-radius: 13px; background: #e3e4ce; padding: 0 12px; line-height: 24px; white-space: nowrap; }
+  .blk .obs { top: -17px; right: -1px; padding: 0 6px; line-height: 15px; border-radius: 2px; background: #4a4a50; color: #fff; font-size: 10px; }
+  .bnote { position: absolute; left: 20px; top: 8px; color: #647089; white-space: nowrap; }
+  .tabs { display: flex; }
+  .tabs button.on { background: #4a4a50; border-color: #4a4a50; color: #fff; }
+  .link { margin-left: 10px; font-size: 12px; padding: 2px 8px; }
+  .card > h3 .tools { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .card > h3 .open { text-decoration: underline; color: #45454c; }
+  .eq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); gap: 18px; align-items: center; padding: 10px 14px; margin-bottom: 8px; border: 1px solid #e4e4e7; border-radius: 2px; }
+  .eq .formula { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+  math { font-family: "Cambria Math", "STIX Two Math", math; }
+  .formula math { font-size: 19px; }
+  .terms { grid-column: 1 / -1; }
+  h1, h2, h3, h4, b, strong, th { font-weight: 400 !important; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { border-radius: 3px; background: #c4c4c9; }
+  ::-webkit-scrollbar-thumb:hover { background: #9a9aa0; }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; } }
+  .parts { position: relative; }
+  #partButton { display: flex; align-items: center; gap: 6px; height: 28px; }
+  #partButton.on { border-color: #4a4a50; }
+  #partButton svg { position: static; width: 14px; height: 14px; }
+  #partButton path { stroke: currentColor; stroke-width: 1.3; opacity: 1; fill: none; }
+  #partMenu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 210px; padding: 4px; background: #fff; border: 1px solid #c4c4c9; border-radius: 2px; box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+  #partMenu button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 2px; text-align: left; }
+  #partMenu button:hover { background: #efeff1; }
+  #partMenu button.on { background: #4a4a50; color: #fff; }
+/* Crosshair made of four separate lines; text fields and drag handles keep their own cursor */
+*,
+*::before,
+*::after {
+  cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%2724%27%20height%3D%2724%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M12%202.5v6.5M12%2015v6.5M2.5%2012h6.5M15%2012h6.5%27%20stroke%3D%27white%27%20stroke-width%3D%273.6%27/%3E%3Cpath%20d%3D%27M12%202.5v6.5M12%2015v6.5M2.5%2012h6.5M15%2012h6.5%27%20stroke%3D%27black%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 12 12, crosshair !important;
+}
+
+input[type='text'] {
+  cursor: text !important;
+}
+
+#grip {
+  cursor: ns-resize !important;
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Digital Twin <span>&amp; Physical Relations</span></h1>
+  <span class="tabs"><button type="button" id="tabLoop">Loop overview</button><button type="button" id="tabBlocks">Block diagram</button><button type="button" id="tabMap" class="on">Variable map</button></span>
+  <label id="machineLabel">Machine <select id="machine"><option value="fred3">FrED 3.0</option><option value="mit">MIT FrED</option></select></label>
+  <span id="projectName" hidden></span>
+  <input type="text" class="maponly" id="find" placeholder="Search variable… (Enter)">
+  <span class="parts maponly">
+    <button type="button" id="partButton" title="Show one part of the FrED" aria-haspopup="menu" aria-expanded="false">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h6.2M11.8 5H14M2 11h2.2M7.8 11H14M8.2 5a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0M4.2 11a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0" stroke-linecap="round"/></svg>
+      <span id="partName">All parts</span>
+    </button>
+    <div id="partMenu" role="menu" hidden></div>
+  </span>
+  <button class="maponly" id="clear">Clear selection</button>
+  <span class="app-actions" hidden>
+    <button type="button" id="appCode" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13"/></svg>Code editor</button>
+    <button type="button" id="appReload">Reload from code</button>
+  </span>
+</header>
+<main><div id="canvas"></div></main>
+<section id="loop" hidden><div id="diagram"></div></section>
+<section id="blocks" hidden><p id="projectNote" class="note" hidden></p><div id="blockDiagram"></div></section>
+<footer id="panel">
+  <div id="grip" role="separator" aria-orientation="horizontal" aria-label="Resize panel" title="Drag to resize · double-click to reset" tabindex="0"></div>
+  <div class="legend">
+    <span><i style="border-color:#4d6879"></i>comes from</span>
+    <span><i style="border-color:#e0b39c"></i>goes to</span>
+    <span><i style="border-top-style:dashed;border-color:#555"></i>feedback</span>
+    <span><i style="border-top-style:dotted;border-color:#a8ab86"></i>compared with real data</span>
+    <span><i style="border-color:#a8654d"></i>fault</span>
+    <span><i style="border-top-style:dashed;border-color:#8ea29f"></i>twin estimate to observer</span>
+    <span><i style="border-top-style:dashed;border-color:#c58f75"></i>observer correction</span>
+  </div>
+  <button type="button" id="fold"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <div id="detail"></div>
+</footer>
+<script>
+const DATA = /*DATA*/null
+const canvas = document.getElementById('canvas')
+const main = document.querySelector('main')
+if (window.parent !== window) document.body.classList.add('embedded')
+// Inside the app: Code editor and Reload from code are the app's; the buttons here ask it (postMessage)
+{
+  const box = document.querySelector('.app-actions')
+  const code = document.getElementById('appCode'), reload = document.getElementById('appReload')
+  if (window.parent !== window) {
+    box.hidden = false
+    const ask = action => window.parent.postMessage({ source: 'twin-map', action }, '*')
+    code.addEventListener('click', () => ask('code'))
+    reload.addEventListener('click', () => ask('reload'))
+    window.addEventListener('message', e => {
+      if (e.source !== window.parent || e.data?.source !== 'twin-app') return
+      code.classList.toggle('on', Boolean(e.data.codeOpen))
+      code.setAttribute('aria-pressed', String(Boolean(e.data.codeOpen)))
+      reload.disabled = Boolean(e.data.loading)
+      reload.textContent = e.data.loading ? 'Building map…' : 'Reload from code'
+    })
+  }
+}
+const detail = document.getElementById('detail')
+let graph, selected = null, rows = {}, tableOf = {}, closed = {}
+let zoom = null                                    // null = fit to width
+
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v)
+  e.append(...kids.filter(k => k !== null && k !== ''))
+  return e
+}
+
+// One part of the FrED at a time: its own tables, what feeds them (traced back to the FrED columns) and what they feed
+const PARTS = [
+  ['heater', 'Heater · temperature', ['c_temp', 'b_heater', 'b_thermistor']],
+  ['extruder', 'Extruder · feed and nozzle', ['b_stepper', 'b_nozzle']],
+  ['motor', 'DC spooling motor', ['c_motor', 'b_motor', 'b_encoder']],
+  ['spool', 'Spool', ['b_spool']],
+  ['fan', 'Cooling fan', ['b_fans']],
+  ['fiber', 'Fiber · filament and spinline', ['b_filament', 'b_spinline']],
+  ['diameter', 'Diameter · camera and observer', ['c_dia', 'b_camera', 'o_obs']],
+  ['health', 'Health index', ['m_health']],
+]
+let part = '', shown = null                        // shown = { core, ids } while one part is picked
+
+const coreOf = id => {
+  const tables = PARTS.find(p => p[0] === id)?.[2] ?? []
+  return new Set(graph.tables.filter(t => tables.includes(t.id)).flatMap(t => t.rows))
+}
+
+function partNodes() {
+  const core = coreOf(part)
+  if (!core.size) return null
+  const ids = new Set(core)
+  for (const e of graph.edges) {
+    if (core.has(e.from)) ids.add(e.to)
+    if (core.has(e.to)) ids.add(e.from)
+  }
+  for (const e of graph.edges) if (e.kind === 'compare' && (ids.has(e.from) || ids.has(e.to))) { ids.add(e.from); ids.add(e.to) }
+  const queue = [...ids].filter(i => !core.has(i) && i.startsWith('i:'))
+  while (queue.length) {
+    const id = queue.shift()
+    for (const e of graph.edges)
+      if (e.to === id && e.kind === 'data' && !ids.has(e.from)) { ids.add(e.from); queue.push(e.from) }
+  }
+  return { core, ids }
+}
+
+const inPart = e => !shown || shown.core.has(e.from) || shown.core.has(e.to) || e.to.startsWith('i:') || e.kind === 'compare'
+
+function setPart(id) {
+  part = id
+  selected = null
+  closed = {}
+  render()
+  main.scrollTo(0, 0)
+}
+
+const partButton = document.getElementById('partButton'), partMenu = document.getElementById('partMenu')
+function openParts(open) {
+  partMenu.hidden = !open
+  partButton.setAttribute('aria-expanded', String(open))
+  if (!open) return
+  partMenu.textContent = ''
+  const options = [['', 'All parts'], ...PARTS.filter(p => coreOf(p[0]).size)]
+  partMenu.append(...options.map(([id, name]) => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(id === part), class: id === part ? 'on' : '',
+    onclick: () => { openParts(false); setPart(id) } }, name)))
+}
+partButton.addEventListener('click', () => openParts(partMenu.hidden))
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.parts')) openParts(false) })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') openParts(false) })
+
+function render() {
+  canvas.textContent = ''
+  rows = {}; tableOf = {}
+  shown = partNodes()
+  if (!shown) part = ''
+  document.getElementById('partName').textContent = PARTS.find(p => p[0] === part)?.[1] ?? 'All parts'
+  partButton.classList.toggle('on', !!part)
+  DATA.stages.forEach((title, s) => {
+    const col = el('div', { class: 'stage' }, el('h2', {}, title))
+    for (const t of graph.tables.filter(t => t.stage === s && t.rows.length)) {
+      const ids = shown ? t.rows.filter(id => shown.ids.has(id)) : t.rows
+      if (!ids.length) continue
+      const isClosed = closed[t.id] ?? (shown ? false : t.closed)
+      const toggle = () => { closed[t.id] = !isClosed; render() }
+      const head = el('h3', { onclick: toggle },
+        el('span', {}, t.title, t.subtitle ? el('small', {}, t.subtitle) : ''),
+        el('span', { class: 'tools' }, el('span', {}, isClosed ? '▸ ' + ids.length : '▾')))
+      const card = el('div', { class: 'card' }, head)
+      for (const id of ids) {
+        tableOf[id] = t.id
+        if (isClosed) { rows[id] = head; continue }
+        const n = graph.nodes[id]
+        const sub = n.expr || n.origin
+        const row = el('div', { class: 'row', title: sub, onclick: () => select(id) }, el('b', {}, n.name), el('code', {}, sub.replace(/\n/g, ' ')))
+        rows[id] = row
+        card.append(row)
+      }
+      col.append(card)
+    }
+    canvas.append(col)
+  })
+  draw()
+  paint()
+}
+
+function fit() {
+  canvas.style.zoom = 1
+  canvas.style.zoom = zoom ?? Math.max(0.62, Math.min(1, main.clientWidth / canvas.offsetWidth))
+}
+
+function draw() {
+  if (!main.clientWidth) return                     // hidden: redrawn when shown again
+  canvas.querySelector('svg')?.remove()
+  fit()
+  const NS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(NS, 'svg')
+  const base = canvas.getBoundingClientRect()
+  const k = base.width / canvas.offsetWidth         // screen px per canvas px
+  svg.setAttribute('width', canvas.offsetWidth); svg.setAttribute('height', canvas.offsetHeight)
+  for (const e of graph.edges) {
+    const a = rows[e.from], b = rows[e.to]
+    e.path = null
+    if (!a || !b || a === b || !inPart(e)) continue
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect()
+    const ya = (ra.top + ra.height / 2 - base.top) / k, yb = (rb.top + rb.height / 2 - base.top) / k
+    let x1, x2, c1, c2
+    if (Math.abs(ra.left - rb.left) < 5) {            // same column: bow on the left side
+      x1 = x2 = (ra.left - base.left) / k
+      c1 = c2 = x1 - Math.min(30 + Math.abs(yb - ya) / 8, 100)
+    } else if (ra.left < rb.left) {
+      x1 = (ra.right - base.left) / k; x2 = (rb.left - base.left) / k; c1 = x1 + 60; c2 = x2 - 60
+    } else {
+      x1 = (ra.left - base.left) / k; x2 = (rb.right - base.left) / k; c1 = x1 - 60; c2 = x2 + 60
+    }
+    const p = document.createElementNS(NS, 'path')
+    p.setAttribute('d', `M${x1},${ya} C${c1},${ya} ${c2},${yb} ${x2},${yb}`)
+    p.setAttribute('class', e.loop ? `${e.kind} loop-${e.loop}` : e.kind)
+    svg.append(p)
+    e.path = p
+  }
+  canvas.prepend(svg)
+}
+
+// Walk the direct data links; feedback links are followed one step only, otherwise every loop lights up everything.
+function walk(start, dir) {
+  const [near, far] = dir === 'up' ? ['to', 'from'] : ['from', 'to']
+  const seen = new Set(), edges = new Set(), queue = [start]
+  while (queue.length) {
+    const id = queue.shift()
+    for (const e of graph.edges) {
+      if (e[near] !== id) continue
+      if (e.kind === 'data') {
+        edges.add(e)
+        if (!seen.has(e[far])) { seen.add(e[far]); queue.push(e[far]) }
+      } else if (e.kind === 'feedback' && id === start) { edges.add(e); seen.add(e[far]) }
+    }
+  }
+  return { seen, edges }
+}
+
+function deviceInfluence(start) {
+  const seen = new Set([start]), queue = [start]
+  while (queue.length) {
+    const id = queue.shift()
+    for (const e of graph.edges)
+      if (e.to === id && (e.kind === 'data' || e.kind === 'feedback') && !seen.has(e.from)) { seen.add(e.from); queue.push(e.from) }
+  }
+  return [...seen].filter(i => i.startsWith('d:') && i !== start)
+}
+
+function paint() {
+  canvas.classList.toggle('focus', !!selected)
+  Object.values(rows).forEach(r => r.classList.remove('sel', 'up', 'down', 'cmp'))
+  graph.edges.forEach(e => e.path && e.path.classList.remove('up', 'down', 'on'))
+  if (!selected) return showHelp()
+  const up = walk(selected, 'up'), down = walk(selected, 'down')
+  up.seen.forEach(i => rows[i]?.classList.add('up'))
+  down.seen.forEach(i => rows[i]?.classList.add('down'))
+  up.edges.forEach(e => e.path?.classList.add('up'))
+  down.edges.forEach(e => e.path?.classList.add('down'))
+  for (const e of graph.edges) {
+    if ((e.kind === 'compare' || e.kind === 'fault') && (e.from === selected || e.to === selected)) {
+      e.path?.classList.add('on')
+      rows[e.from === selected ? e.to : e.from]?.classList.add('cmp')
+    }
+  }
+  rows[selected]?.classList.add('sel')
+  showDetail(up)
+}
+
+function chips(ids, empty) {
+  if (!ids.length) return el('span', { class: 'muted' }, empty)
+  return el('div', {}, ...ids.map(i => el('span', { class: 'chip' + (i.startsWith('d:') ? ' dev' : ''), onclick: () => select(i, true) }, graph.nodes[i].name)))
+}
+
+function showHelp() {
+  detail.textContent = ''
+  detail.append(el('h2', {}, 'Click any variable'),
+    el('div', { class: 'muted' }, 'Shows its expression, its parameters, the file and line where it is computed, and the physical FrED columns it depends on. Click a table title to open or close it.'))
+}
+
+function showDetail(up) {
+  const n = graph.nodes[selected]
+  const by = (key, other, kind) => graph.edges.filter(e => e[key] === selected && e.kind === kind).map(e => e[other])
+  const direct = new Set([...up.seen].filter(i => i.startsWith('d:')))
+  const loop = deviceInfluence(selected).filter(i => !direct.has(i))
+  const compare = [...by('to', 'from', 'compare'), ...by('from', 'to', 'compare')]
+  const isDevice = selected.startsWith('d:')
+  const col1 = el('div', {},
+    el('h4', {}, 'Expression'), el('pre', {}, n.expr || (isDevice ? 'Read from the FrED, not computed in the twin' : '—')),
+    n.origin ? el('h4', {}, 'Physical origin') : '', n.origin ? el('div', {}, n.origin) : '',
+    n.code ? el('h4', {}, 'Code') : '', n.code ? el('div', { class: 'muted' }, n.code) : '',
+    n.note ? el('h4', {}, 'Note') : '', n.note ? el('div', {}, n.note) : '')
+  const col2 = el('div', {},
+    el('h4', {}, 'Direct inputs'), chips(by('to', 'from', 'data'), 'none'),
+    el('h4', {}, 'Feedback inputs (previous step)'), chips(by('to', 'from', 'feedback'), 'none'),
+    el('h4', {}, 'Feeds'), chips([...by('from', 'to', 'data'), ...by('from', 'to', 'feedback')], 'none'),
+    isDevice ? '' : el('h4', {}, 'Source FrED columns'), isDevice ? '' : chips([...direct], 'none directly'),
+    isDevice || !loop.length ? '' : el('h4', {}, 'Also influence it through the loops'), isDevice || !loop.length ? '' : chips(loop, ''),
+    compare.length ? el('h4', {}, 'Compared with') : '', compare.length ? chips(compare, '') : '')
+  const table = el('table', {}, ...n.params.map(p => el('tr', {},
+    el('td', {}, el('b', {}, p.name)), el('td', {}, `${typeof p.value === 'number' ? +p.value.toPrecision(5) : p.value} ${p.unit}`), el('td', { class: 'muted' }, p.source))))
+  const col3 = el('div', {}, el('h4', {}, 'Parameters'), n.params.length ? table : el('span', { class: 'muted' }, 'no parameters'))
+  detail.textContent = ''
+  detail.append(el('h2', {}, n.name),
+    el('div', { class: 'cols' }, col1, col2, col3))
+}
+
+function select(id, scroll) {
+  if (shown && !shown.ids.has(id)) setPart('')      // the variable is outside the picked part
+  selected = id
+  if (!rows[id] || !rows[id].classList.contains('row')) { closed[tableOf[id]] = false; render() } else paint()
+  if (scroll) rows[id]?.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' })
+}
+
+// The detail panel folds down to its title bar; the choice is remembered
+const panel = document.getElementById('panel'), foldButton = document.getElementById('fold')
+const grip = document.getElementById('grip')
+const remember = (key, value) => { try { localStorage.setItem(key, value) } catch { /* storage blocked */ } }
+
+// Drag the top edge to make the panel taller or shorter
+function setHeight(px) {
+  const height = Math.round(Math.max(80, Math.min(window.innerHeight - 100, px)))
+  panel.style.setProperty('--panel-h', height + 'px')
+  remember('twinMapDetailHeight', height)
+}
+let drag = null
+grip.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return
+  e.preventDefault()
+  grip.setPointerCapture(e.pointerId)
+  grip.classList.add('dragging')
+  drag = { y: e.clientY, height: panel.getBoundingClientRect().height }
+})
+grip.addEventListener('pointermove', e => {
+  if (!drag || e.clientY === drag.y) return
+  if (panel.classList.contains('collapsed')) { setFolded(false); remember('twinMapDetail', 'open') }
+  setHeight(drag.height + drag.y - e.clientY)
+})
+const endDrag = () => { drag = null; grip.classList.remove('dragging') }
+grip.addEventListener('pointerup', endDrag)
+grip.addEventListener('pointercancel', endDrag)
+grip.addEventListener('lostpointercapture', endDrag)
+grip.addEventListener('dblclick', () => {
+  panel.style.removeProperty('--panel-h')
+  try { localStorage.removeItem('twinMapDetailHeight') } catch { /* storage blocked */ }
+})
+grip.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+  e.preventDefault()
+  if (panel.classList.contains('collapsed')) { setFolded(false); remember('twinMapDetail', 'open') }
+  setHeight(panel.getBoundingClientRect().height + (e.key === 'ArrowUp' ? 24 : -24))
+})
+try {
+  const saved = Number(localStorage.getItem('twinMapDetailHeight'))
+  if (saved >= 80) panel.style.setProperty('--panel-h', saved + 'px')
+} catch { /* storage blocked */ }
+
+function setFolded(folded) {
+  panel.classList.toggle('collapsed', folded)
+  const label = folded ? 'Expand panel' : 'Collapse panel'
+  foldButton.title = label
+  foldButton.setAttribute('aria-label', label)
+  foldButton.setAttribute('aria-expanded', String(!folded))
+  foldButton.querySelector('svg').style.transform = folded ? 'rotate(180deg)' : ''
+}
+foldButton.addEventListener('click', () => {
+  const folded = !panel.classList.contains('collapsed')
+  setFolded(folded)
+  try { localStorage.setItem('twinMapDetail', folded ? 'collapsed' : 'open') } catch { /* storage blocked */ }
+})
+try { setFolded(localStorage.getItem('twinMapDetail') === 'collapsed') } catch { setFolded(false) }
+
+// Ctrl + wheel or trackpad pinch zooms around the pointer; Ctrl + 0 goes back to fit (map and loop overview)
+function wheelZoom(view, content, keep) {
+  view.addEventListener('wheel', e => {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    const old = Number(content.style.zoom) || 1
+    const step = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
+    const next = Math.max(0.3, Math.min(2.5, old * Math.exp(-Math.max(-60, Math.min(60, step)) * 0.004)))
+    keep(next)
+    const before = content.getBoundingClientRect()
+    const x = (e.clientX - before.left) / old, y = (e.clientY - before.top) / old
+    content.style.zoom = next
+    const after = content.getBoundingClientRect()
+    view.scrollLeft += after.left + x * next - e.clientX
+    view.scrollTop += after.top + y * next - e.clientY
+  }, { passive: false })
+}
+wheelZoom(main, canvas, v => { zoom = v })
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === '0') { e.preventDefault(); zoom = null; loopZoom = null; draw(); paint(); fitLoop() }
+})
+
+// ---------------------------------------------------------------- loop overview
+const loopView = document.getElementById('loop'), diagram = document.getElementById('diagram')
+var loopZoom = null                                // null = fit to width
+
+function renderLoop() {
+  diagram.textContent = ''
+  const part = id => graph.components.find(c => c.id === id)
+  const eq = (id, target) => markup('line', part(id).equations.find(q => q.target === target)?.math ?? '')
+  const value = name => part('o_obs').params.find(p => p.name === name)?.value
+  const place = (e, x, y, w, h) => { Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h ? h + 'px' : '' }); diagram.append(e); return e }
+  const layer = (title, x, y, w, h) => place(el('div', { class: 'layer' }, el('span', {}, title)), x, y, w, h)
+  const box = (x, y, w, h, title, kids, open) => {
+    place(el('div', { class: 'box' }, el('h3', {}, title), el('div', { class: 'body' }, ...kids)), x, y, w, h)
+  }
+  const line = (t, cls = 'line') => el('div', { class: cls }, t)
+  const dark = '#4a4a50', grey = '#9a9aa0'                // the observer loop in dark grey, the rest lighter
+
+  layer('Physical layer · FrED', 20, 40, 330, 740)
+  layer('Observer · sync.py', 450, 250, 420, 420)
+  layer('Digital twin layer', 970, 40, 330, 740)
+
+  box(40, 70, 290, 150, 'FrED machine and GUI', [line('modes, setpoints, PID gains'), line('feed rpm, fan %, open loop duty'), line('CSV columns, 10 rows per second', 'small')])
+  box(40, 330, 290, 130, 'Diameter sensor', [line('d_real = diameter_mm (camera)'), line('or ig_mm_mean_window with --measure ig', 'small'), line('used only in phase extrusion_ok', 'small')])
+  box(40, 640, 290, 110, 'Temperature and spool sensors', [line('temperature_filtered_C, spooler_rpm'), line('compared only: they never correct the twin', 'small')])
+
+  const blocks = graph.components.filter(c => /^(c_|b_)/.test(c.id))
+  box(990, 70, 290, 430, 'Digital twin model', [
+    line('Spinline (where the loop closes)', 'small'), line('target d* = k_sync · χ · d_mass · draw factor(T, fan)'), eq('b_spinline', 'd'),
+    line('Components', 'small'),
+    el('div', {}, ...blocks.map(c => el('span', { class: 'chip' }, c.title.replace(/^(Block|Sensor|Control) · /, '')))),
+    line('Two copies run: free (inputs only) and synced (with observer)', 'small')])
+  box(990, 560, 290, 200, 'Outputs', [line('free twin: *_twin columns'), line('synced twin: *_sync columns'),
+    line('residual_mm = d_real − d free twin'), line('innovation_mm, k_sync, k_learning'), line('residual grows when the machine drifts', 'small')])
+
+  box(470, 280, 380, 110, 'Innovation', [eq('o_obs', 'e'), line('real minus synced twin', 'small')], 'o_obs')
+  box(470, 470, 380, 180, 'Observer correction', [eq('o_obs', 'd_new'), eq('o_obs', 'k_sync'),
+    line(`τ fast ${value('tau_fast')} s · τ slow ${value('tau_slow')} s · k in [${value('k_min')}, ${value('k_max')}]`, 'small')], 'o_obs')
+
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('width', 1320); svg.setAttribute('height', 800)
+  const defs = document.createElementNS(NS, 'defs')
+  svg.append(defs)
+  const wire = (points, colour, dash, label, lx, ly) => {
+    const id = 'arrow' + colour.slice(1)
+    if (!defs.querySelector('#' + id)) {
+      defs.insertAdjacentHTML('beforeend', `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><polygon points="0,0 10,5 0,10" fill="${colour}"/></marker>`)
+    }
+    const p = document.createElementNS(NS, 'path')
+    p.setAttribute('class', 'wire')
+    p.setAttribute('d', 'M' + points.map(q => q.join(',')).join(' L'))
+    p.style.stroke = colour; if (dash) p.style.strokeDasharray = dash
+    p.setAttribute('marker-end', `url(#${id})`)
+    svg.append(p)
+    const tag = el('div', { class: 'tag' }, label)
+    tag.style.left = lx + 'px'; tag.style.top = ly + 'px'
+    diagram.append(tag)
+  }
+  wire([[330, 120], [990, 120]], grey, '7 5', 'run inputs u(t): modes, setpoints, gains, feed, fan (sync.py, numbers after 2 s stable)', 660, 104)
+  wire([[185, 220], [185, 330]], dark, '', 'fiber', 185, 275)
+  wire([[330, 335], [470, 335]], dark, '', 'd_real', 400, 321)
+  wire([[990, 335], [850, 335]], dark, '7 5', 'd synced twin', 920, 321)
+  wire([[660, 390], [660, 470]], dark, '', 'ε(t)', 682, 430)
+  wire([[850, 540], [920, 540], [920, 440], [990, 440]], dark, '7 5', 'corrects d and k_sync', 925, 557)
+  wire([[1135, 500], [1135, 560]], grey, '', 'states', 1160, 530)
+  wire([[330, 710], [990, 710]], grey, '2 4', 'real data compared with the outputs (no feedback into the model)', 660, 694)
+  diagram.prepend(svg)
+  fitLoop()
+}
+
+function fitLoop() {
+  if (loopView.clientWidth) diagram.style.zoom = loopZoom ?? Math.max(0.55, Math.min(1.15, loopView.clientWidth / 1340))
+}
+new ResizeObserver(fitLoop).observe(loopView)
+wheelZoom(loopView, diagram, v => { loopZoom = v })
+
+// ---------------------------------------------------------------- block diagram (the twin graph, Simulink style)
+const blocksView = document.getElementById('blocks'), blockDiagram = document.getElementById('blockDiagram')
+var blocksZoom = null                              // null = fit to width
+let blocksWidth = 1200
+
+function renderBlocks() {
+  blockDiagram.textContent = ''
+  const g = graph.blocks
+  if (!g) return
+  const ROW = 18, HEAD = 24, PAD = 8, STEP = 8, CLOCK = 't', LANE = 9, LEFT = 30, VGAP = 44
+  const text = n => 6.3 * n
+  const edges = g.edges.filter(e => e.signal !== CLOCK)
+  const nodes = [...g.inputs.filter(s => s !== CLOCK).map(s => ({ key: 'in:' + s, name: s, inport: true, inputs: [], outputs: [s] })),
+    ...g.nodes.map(n => ({ ...n, key: n.name }))]
+  const byKey = Object.fromEntries(nodes.map(n => [n.key, n]))
+  const source = e => e.from === 'input' ? 'in:' + e.signal : e.from
+  for (const n of nodes) {
+    n.layer = n.inport ? 0 : 1 + Math.max(0, ...edges.filter(e => e.to === n.key && !e.late).map(e => byKey[source(e)].layer))
+    const rows = Math.max(n.inputs.length, n.outputs.length, 1)
+    const widest = Math.max(...Array.from({ length: rows }, (_, i) => (n.inputs[i] ?? '').length + (n.outputs[i] ?? '').length))
+    n.w = n.inport ? text(n.name.length) + 26 : Math.max(110, text(widest) + 46, text(n.name.length + (n.type ?? '').length) + 30)
+    n.h = n.inport ? 26 : HEAD + PAD + rows * ROW
+  }
+  const columns = []
+  for (const n of nodes) (columns[n.layer] ||= []).push(n)
+  const height = list => list.reduce((sum, n) => sum + n.h, 0) + VGAP * (list.length - 1)
+  const tallest = Math.max(...columns.map(height))
+
+  // wires: one entry per output port, fanned out to every reader
+  const ports = new Map()
+  for (const e of edges) {
+    const key = source(e) + '>' + e.signal
+    if (!ports.has(key)) ports.set(key, { from: byKey[source(e)], signal: e.signal, to: [] })
+    ports.get(key).to.push({ node: byKey[e.to], index: byKey[e.to].inputs.indexOf(e.signal), late: e.late })
+  }
+  const far = (p, t) => t.late || t.node.layer !== p.from.layer + 1
+  const topPorts = [...ports.values()].filter(p => p.to.some(t => far(p, t) && !t.late))
+  const bottomPorts = [...ports.values()].filter(p => p.to.some(t => t.late))
+  const leaving = columns.map(() => 0), entering = columns.map(() => 0)
+  for (const p of ports.values()) {
+    leaving[p.from.layer]++
+    for (const slot of new Set(p.to.filter(t => far(p, t)).map(t => (t.late ? 'b' : 't') + t.node.layer))) entering[+slot.slice(1)]++
+  }
+  const colLeft = [], colRight = []
+  let x = LEFT
+  columns.forEach((list, c) => {
+    colLeft[c] = x; colRight[c] = x + Math.max(...list.map(n => n.w))
+    x = colRight[c] + 40 + STEP * (leaving[c] + (entering[c + 1] ?? 0))
+  })
+  const TOP = 44 + topPorts.length * LANE
+  columns.forEach((list, c) => {
+    let y = TOP + (tallest - height(list)) / 2
+    for (const n of list) { n.x = colLeft[c]; n.y = y; y += n.h + VGAP }
+  })
+  const bottom = TOP + tallest
+  const width = colRight[columns.length - 1] + 40, total = bottom + 30 + bottomPorts.length * LANE + 20
+  blocksWidth = width
+  Object.assign(blockDiagram.style, { width: width + 'px', height: total + 'px' })
+
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('width', width); svg.setAttribute('height', total)
+  svg.innerHTML = '<defs><marker id="bArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><polygon points="0,0 10,5 0,10" fill="context-stroke"/></marker></defs>'
+  const outY = (n, signal) => n.inport ? n.y + n.h / 2 : n.y + HEAD + PAD / 2 + n.outputs.indexOf(signal) * ROW + ROW / 2
+  const inY = (n, i) => n.y + HEAD + PAD / 2 + i * ROW + ROW / 2
+  const outSlot = columns.map(() => 0), inSlot = columns.map(() => 0)
+  const wires = []
+  for (const p of ports.values()) {
+    const x1 = p.from.x + p.from.w, y1 = outY(p.from, p.signal)
+    const chx = colRight[p.from.layer] + 16 + STEP * outSlot[p.from.layer]++
+    const lane = { top: 44 + topPorts.indexOf(p) * LANE - 14, bottom: bottom + 30 + bottomPorts.indexOf(p) * LANE }
+    const entry = {}
+    for (const t of p.to) {
+      const x2 = t.node.x, y2 = inY(t.node, t.index)
+      let points
+      if (!far(p, t)) points = [[x1, y1], [chx, y1], [chx, y2], [x2, y2]]
+      else {
+        const side = t.late ? 'bottom' : 'top', slot = side + t.node.layer
+        entry[slot] ??= colLeft[t.node.layer] - 16 - STEP * inSlot[t.node.layer]++
+        points = [[x1, y1], [chx, y1], [chx, lane[side]], [entry[slot], lane[side]], [entry[slot], y2], [x2, y2]]
+      }
+      const path = document.createElementNS(NS, 'path')
+      path.setAttribute('class', 'bwire' + (t.late ? ' late' : ''))
+      path.setAttribute('d', 'M' + points.map(q => q.map(v => Math.round(v)).join(',')).join(' L'))
+      path.setAttribute('marker-end', 'url(#bArrow)')
+      const title = document.createElementNS(NS, 'title')
+      title.textContent = `${p.signal}: ${p.from.name} → ${t.node.name}${t.late ? ' (value of the previous step)' : ''}`
+      path.append(title)
+      svg.append(path)
+      wires.push({ path, from: p.from.key, to: t.node.key })
+    }
+  }
+  blockDiagram.append(svg)
+  blockDiagram.append(el('div', { class: 'bnote' }, 'Signals go left to right. Dashed wires carry the value of the previous step (feedback). The clock t reaches every block that lists it and is not wired. Point at a block to trace its wires.'))
+
+  const focus = key => {
+    blockDiagram.classList.toggle('hover', key !== null)
+    for (const w of wires) { w.path.classList.toggle('up', w.to === key); w.path.classList.toggle('down', w.from === key) }
+  }
+  for (const n of nodes) {
+    const e = n.inport ? el('div', { class: 'blk inport', title: 'input of the graph' }, n.name)
+      : el('div', { class: 'blk', tabindex: 0 }, el('h3', {}, n.name, el('small', {}, n.type)))
+    Object.assign(e.style, { left: n.x + 'px', top: n.y + 'px', width: n.w + 'px', height: n.h + 'px' })
+    if (!n.inport) {
+      n.inputs.forEach((s, i) => {
+        const y = HEAD + PAD / 2 + i * ROW
+        const mark = el('i'), label = el('span', {}, s === CLOCK ? 't (clock)' : s)
+        if (s === CLOCK) { mark.style.opacity = '.35'; label.style.color = '#9aa1ad' }
+        Object.assign(mark.style, { left: '0', top: y + 5 + 'px' }); Object.assign(label.style, { left: '10px', top: y + 'px' })
+        e.append(mark, label)
+      })
+      n.outputs.forEach((s, i) => {
+        const label = el('span', {}, s)
+        Object.assign(label.style, { right: '8px', top: HEAD + PAD / 2 + i * ROW + 'px', color: '#1a1a1a' })
+        e.append(label)
+      })
+      const observers = g.observers.filter(o => o.node === n.name)
+      if (observers.length) e.append(el('span', { class: 'obs', title: observers.map(o => `${o.name} (${o.type}) corrects ${o.param ? n.name + '.' + o.param : 'the state'} from the real ${o.output}`).join('\n') },
+        observers.length === 1 ? 'observer' : observers.length + ' observers'))
+    }
+    e.addEventListener('mouseenter', () => focus(n.key)); e.addEventListener('mouseleave', () => focus(null))
+    e.addEventListener('focus', () => focus(n.key)); e.addEventListener('blur', () => focus(null))
+    blockDiagram.append(e)
+  }
+  fitBlocks()
+}
+
+function fitBlocks() {
+  if (blocksView.clientWidth) blockDiagram.style.zoom = blocksZoom ?? Math.max(0.45, Math.min(1.15, blocksView.clientWidth / (blocksWidth + 20)))
+}
+new ResizeObserver(fitBlocks).observe(blocksView)
+wheelZoom(blocksView, blockDiagram, v => { blocksZoom = v })
+
+// ---------------------------------------------------------------- shared table helpers
+const markup = (cls, html) => { const e = el('div', { class: cls }); e.innerHTML = html; return e }
+const cell = html => { const e = el('td'); e.innerHTML = html; return e }
+const grid = (heads, lines) => el('table', {}, el('tr', {}, ...heads.map(h => el('th', {}, h))), ...lines.map(l => el('tr', {}, ...l)))
+const text = (value, cls) => el('td', cls ? { class: cls } : {}, String(value))
+
+function showView(view) {
+  const map = view === 'map'
+  main.hidden = !map; document.getElementById('panel').hidden = !map
+  loopView.hidden = view !== 'loop'; blocksView.hidden = view !== 'blocks'
+  document.querySelectorAll('.maponly').forEach(e => { e.hidden = !map })
+  for (const [id, name] of [['tabLoop', 'loop'], ['tabBlocks', 'blocks'], ['tabMap', 'map']])
+    document.getElementById(id).classList.toggle('on', view === name)
+  if (map) { draw(); paint() } else if (view === 'loop') renderLoop(); else renderBlocks()
+}
+
+document.getElementById('tabLoop').addEventListener('click', () => showView('loop'))
+document.getElementById('tabBlocks').addEventListener('click', () => showView('blocks'))
+document.getElementById('tabMap').addEventListener('click', () => showView('map'))
+
+function setMachine(m) { graph = DATA.machines[m]; selected = null; if (!PROJECT) render(); if (!loopView.hidden && !PROJECT) renderLoop(); if (!blocksView.hidden) renderBlocks() }
+
+document.getElementById('machine').addEventListener('change', e => setMachine(e.target.value))
+document.getElementById('clear').addEventListener('click', () => { selected = null; paint() })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { selected = null; paint() } })
+let findAt = 0
+document.getElementById('find').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return
+  const q = e.target.value.trim().toLowerCase()
+  const found = Object.values(graph.nodes).filter(n => q && n.name.toLowerCase().includes(q)).map(n => n.id)
+  if (found.length) select(found[findAt++ % found.length], true)
+})
+// A project of another template (DATA.project): only the block diagram exists, the other views describe the FrED
+const PROJECT = DATA.project || null
+if (PROJECT) {
+  for (const id of ['tabLoop', 'tabMap', 'machineLabel']) document.getElementById(id).hidden = true
+  const name = document.getElementById('projectName')
+  name.hidden = false; name.textContent = PROJECT.name + ' · ' + PROJECT.graph
+  const note = document.getElementById('projectNote')
+  note.hidden = false; note.textContent = PROJECT.note
+}
+setMachine(PROJECT ? 'project' : 'fred3')
+new ResizeObserver(() => { if (main.clientWidth && !PROJECT) { draw(); paint() } }).observe(main)
+const wanted = decodeURIComponent(location.hash.slice(1))
+if (!PROJECT && graph.nodes[wanted]) select(wanted, true)
+if (PROJECT) showView('blocks')
+else if (!graph.nodes[wanted]) showView(wanted === 'map' ? 'map' : wanted === 'blocks' ? 'blocks' : 'loop')
+</script>
+</body>
+</html>

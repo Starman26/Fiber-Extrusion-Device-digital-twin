@@ -18,27 +18,13 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
+from apps.scripts.twin_project import PROJECT  # noqa: E402,F401
 
 from twin import FrEDTwin
+from twin.columns import COLUMNS as TWIN_COLUMNS, series as twin_series
 from twin.pipeline.twin import SETTABLE
 from twin.physics import fred_model
 from apps.scripts.replay_json import GROUPS
-
-# twin log column -> data_retrieval.py column
-TWIN_COLUMNS = {
-    "measured_temperature": "temperature_filtered_C", "hot_end_temperature": "hot_end_temperature_C",
-    "temperature_setpoint": "target_temperature_C", "heater_pwm": "heater_duty_pct",
-    "temperature_kp": "temperature_kp", "temperature_ki": "temperature_ki", "temperature_kd": "temperature_kd",
-    "heater_pwm_open": "heater_open_loop_pwm_pct",
-    "measured_rpm": "spooler_rpm", "rpm": "spooler_rpm_true", "target_rpm": "motor_setpoint_rpm", "rpm_setpoint": "rpm_setpoint_input",
-    "motor_pwm": "spooler_duty_pct", "motor_kp": "motor_kp", "motor_ki": "motor_ki", "motor_kd": "motor_kd",
-    "motor_pwm_open": "dc_motor_open_loop_pwm_pct",
-    "feed_rpm": "extrusion_motor_rpm", "fan_pwm": "fan_duty_pct", "diameter_setpoint": "target_diameter_mm",
-    "measured_diameter": "diameter_mm", "fiber_diameter": "fiber_diameter_mm",
-    "filament_temperature": "filament_temperature_C", "feed_speed": "feed_speed_mm_s", "flow_rate": "flow_rate_mm3_s",
-    "take_up_speed": "take_up_speed_mm_s", "spool_radius": "spool_radius_mm", "melt_efficiency": "melt_efficiency",
-    "m_diameter": "m_diameter", "m_temperature": "m_temperature", "m_heater": "m_heater", "m_motor": "m_motor", "HI": "HI",
-}
 
 
 def _num(value):
@@ -79,21 +65,7 @@ def run_twin(req):
     stride = max(1, math.ceil(len(df) / int(req.get("max_points", 6000))))
     df = df.iloc[::stride]
     t = clean(df["t"].astype(float).tolist())
-    series = {}
-    for col, name in TWIN_COLUMNS.items():
-        if col in df:
-            series[name] = clean(df[col].astype(float).tolist())
-    modes = df["heater_mode"].tolist()
-    series["device_started"] = [1 if m == "closed" else 0 for m in modes]
-    series["heater_open_loop_enabled"] = [1 if m == "open" else 0 for m in modes]
-
-    mmodes = df["motor_mode"].tolist()
-    series["dc_motor_close_loop_enabled"] = [1 if m == "closed" else 0 for m in mmodes]
-    series["dc_motor_open_loop_enabled"] = [1 if m == "open" else 0 for m in mmodes]
-
-    series["camera_feedback_enabled"] = [1] * len(t)
-    fresh = df["measured_diameter"].ne(df["measured_diameter"].shift()).astype(int)
-    series["n_diameter"] = fresh.cumsum().tolist()
+    series = {name: clean(values) for name, values in twin_series(df).items()}
     labels, last = [], None
     for tt, lab in zip(t, df["label"].tolist()):
         if lab != last:
