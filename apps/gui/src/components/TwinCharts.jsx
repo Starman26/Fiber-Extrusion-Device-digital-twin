@@ -52,7 +52,9 @@ export async function reloadCharts(machine = chartStore.machine || 'mit') {
     chartStore.specs = body.dashboards
     chartStore.error = ''
   } catch (e) {
-    chartStore.error = `Charts from twin/charts could not be loaded, showing the built-in ones: ${e.message}`
+    const missing = /No module named '?([\w.]+)/.exec(e.message)?.[1]
+    chartStore.error = `Charts from twin/charts could not be loaded, showing the built-in ones: ${e.message}` +
+      (missing ? `. The app's Python lacks ${missing}: run pip install -r requirements.txt in the repository (or its .venv) and restart the app.` : '')
   }
   chartStore.listeners.forEach((listener) => listener())
 }

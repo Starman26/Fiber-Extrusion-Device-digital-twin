@@ -800,7 +800,7 @@ function SaveRunDialog({ ask, onClose }) {
   const minutes = Number.isFinite(ask.durationS) ? (ask.durationS / 60).toFixed(1) : '—'
 
   const save = async () => {
-    if (!cloud) { setError('The database is not configured in this app (VITE_SUPABASE_URL); the file stays in outputs/.'); return }
+    if (!cloud) { setError('No database is connected (Settings → Project Settings → Database); the file stays in outputs/.'); return }
     if (!name.trim()) { setError('Give the run a name'); return }
     setError('')
     try {

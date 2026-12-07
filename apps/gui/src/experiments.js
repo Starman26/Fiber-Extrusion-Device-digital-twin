@@ -1,18 +1,58 @@
 import { createClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-
-export const cloud = url && key ? createClient(url, key) : null
+// The project's database: the one saved in Settings → Project Settings (/api/database), else the
+// VITE_SUPABASE_* of apps/gui/.env.local. Set once by connectCloud() before the app renders.
+export let cloud = null
+export let cloudId = ''
+export let cloudSource = '' // 'settings' | 'env' | ''
 
 // Supabase project id: the subdomain of https://<id>.supabase.co, or the host for a self-hosted URL
-export const cloudId = (() => {
-  if (!cloud) return ''
+export function projectIdOf(url) {
   try {
     const host = new URL(url).hostname
     return host.endsWith('.supabase.co') ? host.split('.')[0] : host
   } catch { return '' }
-})()
+}
+
+export async function readDatabase() {
+  try {
+    const data = await (await fetch('/api/database')).json()
+    return data?.ok ? data : null
+  } catch { return null }
+}
+
+export async function connectCloud() {
+  const saved = await readDatabase()
+  let url = saved?.url
+  let key = saved?.key
+  cloudSource = url && key ? 'settings' : ''
+  if (!cloudSource) {
+    url = import.meta.env.VITE_SUPABASE_URL
+    key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+    cloudSource = url && key ? 'env' : ''
+  }
+  cloud = cloudSource ? createClient(url, key) : null
+  cloudId = cloud ? projectIdOf(url) : ''
+}
+
+// POST { project, key } to connect the open project, {} to disconnect it
+export async function saveDatabase(body) {
+  const response = await fetch('/api/database', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Twin-Editor': '1' },
+  })
+  let data
+  try { data = await response.json() } catch { data = null }
+  if (!data?.ok) throw new Error(data?.error || `Could not save the database (${response.status}). Restart the app if it was open during the update.`)
+  return data
+}
+
+// Reachability check before saving: the experiments table with this URL and key
+export async function testDatabase(url, key) {
+  const { error } = await createClient(url, key).from('experiments').select('id').limit(1)
+  return error ? error.message || String(error) : ''
+}
 
 const columns = 'id,name,notes,filename,created_at,duration_s,bytes,sample_count,storage_path,content_sha256'
 

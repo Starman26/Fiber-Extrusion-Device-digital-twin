@@ -3,6 +3,7 @@ import { useTwinVersion } from '../twinVersion.js'
 import { TwinVersionBadge } from './TwinVersion.jsx'
 import { ConnectionChecks } from './AiView.jsx'
 import { DEFAULT_PROJECT_NAME, saveProjectName, useProjectName } from '../projectName.js'
+import { cloudId, cloudSource, projectIdOf, readDatabase, saveDatabase, testDatabase } from '../experiments.js'
 
 // Panel sizes, folded panels and last tabs the app remembers (not the FrED address)
 const LAYOUT_KEYS = [
@@ -101,6 +102,92 @@ function ProjectFolder() {
   )
 }
 
+// Database of the open project (Supabase): paste the project id and the publishable key of an existing project.
+// Saved per project; the app reloads so every view (library, uploads, fault table, Python helpers) uses it.
+function ProjectDatabase() {
+  const [saved, setSaved] = useState(undefined)
+  const [project, setProject] = useState('')
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    readDatabase().then((data) => {
+      setSaved(data || { url: '', key: '' })
+      if (data?.url) { setProject(projectIdOf(data.url)); setKey(data.key) }
+    })
+  }, [])
+
+  const connect = async () => {
+    setError('')
+    const id = project.trim()
+    const url = /^[a-z0-9]{10,40}$/i.test(id) ? `https://${id.toLowerCase()}.supabase.co` : id.replace(/\/+$/, '')
+    try { new URL(url) } catch { setError('Give the project id (Supabase → Project Settings → General) or its URL'); return }
+    setBusy('Testing…')
+    const problem = await testDatabase(url, key.trim()).catch((e) => e.message || String(e))
+    if (problem && !/experiments/i.test(problem)) {
+      // A missing experiments table still connects (the project is reachable); a bad key or address does not
+      setError(`Could not reach the database: ${problem}`)
+      setBusy('')
+      return
+    }
+    setBusy('Saving…')
+    try {
+      await saveDatabase({ project: id, key: key.trim() })
+      window.location.reload()
+    } catch (e) {
+      setError(e.message)
+      setBusy('')
+    }
+  }
+
+  const disconnect = async () => {
+    setError('')
+    setBusy('Saving…')
+    try {
+      await saveDatabase({})
+      window.location.reload()
+    } catch (e) {
+      setError(e.message)
+      setBusy('')
+    }
+  }
+
+  const status = saved === undefined
+    ? 'Reading…'
+    : cloudSource === 'settings'
+      ? `Connected to ${cloudId}, saved for this project.`
+      : cloudSource === 'env'
+        ? `Using ${cloudId} from apps/gui/.env.local. Save a database here to use another one for this project.`
+        : 'No database: sessions are opened from CSV files only.'
+
+  return (
+    <>
+      <div className="ai-check">
+        <div className="ai-check-body">
+          <span className="ai-check-name">Supabase</span>
+          <span className="ai-check-detail">{status}</span>
+        </div>
+        {cloudSource === 'settings' && (
+          <button type="button" className="ai-btn" onClick={disconnect} disabled={!!busy}>Disconnect</button>
+        )}
+      </div>
+      <form className="ai-check project-open" onSubmit={(event) => { event.preventDefault(); if (project.trim() && key.trim()) connect() }}>
+        <div className="ai-check-body">
+          <input className="field-input" value={project} onChange={(event) => setProject(event.target.value)} disabled={!!busy}
+            placeholder="Project id, e.g. abcdefghijklmnopqrst (or https://….supabase.co)" aria-label="Supabase project id" />
+          <input className="field-input" value={key} onChange={(event) => setKey(event.target.value)} disabled={!!busy}
+            placeholder="Publishable key, sb_publishable_…" aria-label="Supabase publishable key" spellCheck={false} />
+          <span className={`ai-check-detail${error ? ' project-error' : ''}`} role="status">
+            {error || 'Both are in Supabase → Project Settings (General for the id, API Keys for the key). The project needs the experiments table and storage bucket.'}
+          </span>
+        </div>
+        <button type="submit" className="ai-btn" disabled={!!busy || !project.trim() || !key.trim()}>{busy || 'Connect'}</button>
+      </form>
+    </>
+  )
+}
+
 const TABS = [
   { id: 'external', label: 'External Connections' },
   { id: 'project', label: 'Project Settings' },
@@ -157,6 +244,10 @@ export default function SettingsView() {
           <section className="ai-section">
             <h2 className="ai-heading">Project</h2>
             <ProjectFolder />
+          </section>
+          <section className="ai-section">
+            <h2 className="ai-heading">Database</h2>
+            <ProjectDatabase />
           </section>
           <section className="ai-section">
             <h2 className="ai-heading">Twin model</h2>

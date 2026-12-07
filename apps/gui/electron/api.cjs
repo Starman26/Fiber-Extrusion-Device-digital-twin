@@ -106,6 +106,31 @@ const setProjectName = (name) => {
   fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`)
 }
 
+// Database of the project (Supabase): { url, key } in ~/.digital-twin-modeler/app.json under "databases", one per
+// project folder ('' = the app's own twin). Nothing saved = the VITE_SUPABASE_* of apps/gui/.env.local, as before.
+const projectDatabase = () => {
+  const saved = (readSettings().databases || {})[currentProject()]
+  return saved && saved.url && saved.key ? { url: String(saved.url), key: String(saved.key) } : null
+}
+
+const setProjectDatabase = (database) => {
+  const databases = { ...(readSettings().databases || {}) }
+  if (database) databases[currentProject()] = database
+  else delete databases[currentProject()]
+  writeSettings({ databases })
+}
+
+// A bare project id (the "abcd…" of https://abcd….supabase.co) or a full URL -> the project URL
+const databaseUrl = (text) => {
+  const value = String(text || '').trim().replace(/\/+$/, '')
+  if (/^[a-z0-9]{10,40}$/i.test(value)) return `https://${value.toLowerCase()}.supabase.co`
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.origin
+  } catch { /* not a URL */ }
+  return ''
+}
+
 const pyEnv = () => {
   const env = {
     ...process.env,
@@ -117,6 +142,8 @@ const pyEnv = () => {
   }
   if (currentProject()) env.DTM_PROJECT = currentProject()
   else delete env.DTM_PROJECT
+  const database = projectDatabase()
+  if (database) { env.SUPABASE_URL = database.url; env.SUPABASE_KEY = database.key }
   const faults = path.join(rootDir || '', 'outputs', 'faults.json')
   if (rootDir && fs.existsSync(faults)) env.TWIN_FAULTS_FILE = faults
   return env
@@ -616,6 +643,34 @@ async function dispatch(url, req, res, options) {
     const problem = asked ? projectProblem(asked) : ''
     if (problem) { send(200, { ok: false, error: problem }); return }
     try { setProject(asked) } catch (error) { send(200, { ok: false, error: error.message }); return }
+    send(200, describe())
+    return
+  }
+
+  // Database of the open project: GET { url, key } ('' when none is saved), POST { project, key } to connect,
+  // POST {} to disconnect. The key is the publishable (anon) key the page uses anyway.
+  if (route === '/api/database') {
+    const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+    const describe = () => ({ ok: true, ...(projectDatabase() || { url: '', key: '' }) })
+    if (req.method !== 'POST') { send(200, describe()); return }
+    const host = String(req.headers.host || '')
+    const origin = req.headers.origin
+    if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host) || (origin && origin !== `http://${host}`) || req.headers['x-twin-editor'] !== '1') {
+      send(403, { ok: false, error: 'only the app can change the database' })
+      return
+    }
+    const body = await readJson(req)
+    const given = String(body.project || '').trim()
+    const key = String(body.key || '').trim()
+    if (!given && !key) {
+      try { setProjectDatabase(null) } catch (error) { send(200, { ok: false, error: error.message }); return }
+      send(200, describe())
+      return
+    }
+    const url = databaseUrl(given)
+    if (!url) { send(200, { ok: false, error: 'Give the project id (Project Settings → General in Supabase) or its URL, e.g. https://abcd.supabase.co' }); return }
+    if (!key) { send(200, { ok: false, error: 'Give the publishable key (Project Settings → API Keys in Supabase)' }); return }
+    try { setProjectDatabase({ url, key }) } catch (error) { send(200, { ok: false, error: error.message }); return }
     send(200, describe())
     return
   }
