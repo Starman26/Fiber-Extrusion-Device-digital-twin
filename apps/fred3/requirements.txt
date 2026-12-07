@@ -1,0 +1,8 @@
+# Run the FrED 3.0 GUI from source (python main.py, python main.py --fake). packaging/requirements-freeze.txt has the
+# exact versions of the PyInstaller build.
+PySide6>=6.8
+pyqtgraph>=0.13
+opencv-python>=4.9
+numpy>=1.26
+pyserial>=3.5
+PyYAML>=6.0

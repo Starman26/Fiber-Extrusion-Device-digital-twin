@@ -1,0 +1,3240 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1920</width>
+    <height>1134</height>
+   </rect>
+  </property>
+  <property name="sizePolicy">
+   <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+    <horstretch>0</horstretch>
+    <verstretch>0</verstretch>
+   </sizepolicy>
+  </property>
+  <property name="minimumSize">
+   <size>
+    <width>960</width>
+    <height>567</height>
+   </size>
+  </property>
+  <property name="maximumSize">
+   <size>
+    <width>1920</width>
+    <height>1134</height>
+   </size>
+  </property>
+  <property name="windowTitle">
+   <string>FrED</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <property name="sizePolicy">
+    <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+     <horstretch>0</horstretch>
+     <verstretch>0</verstretch>
+    </sizepolicy>
+   </property>
+   <property name="minimumSize">
+    <size>
+     <width>960</width>
+     <height>540</height>
+    </size>
+   </property>
+   <property name="maximumSize">
+    <size>
+     <width>1920</width>
+     <height>1080</height>
+    </size>
+   </property>
+   <property name="styleSheet">
+    <string notr="true"/>
+   </property>
+   <widget class="QStackedWidget" name="stackedWidget">
+    <property name="geometry">
+     <rect>
+      <x>0</x>
+      <y>0</y>
+      <width>1920</width>
+      <height>1080</height>
+     </rect>
+    </property>
+    <property name="sizePolicy">
+     <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+      <horstretch>0</horstretch>
+      <verstretch>0</verstretch>
+     </sizepolicy>
+    </property>
+    <property name="minimumSize">
+     <size>
+      <width>960</width>
+      <height>540</height>
+     </size>
+    </property>
+    <property name="maximumSize">
+     <size>
+      <width>1920</width>
+      <height>1080</height>
+     </size>
+    </property>
+    <property name="styleSheet">
+     <string notr="true"/>
+    </property>
+    <property name="currentIndex">
+     <number>2</number>
+    </property>
+    <widget class="QWidget" name="A_MainPage">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="minimumSize">
+      <size>
+       <width>960</width>
+       <height>540</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>1920</width>
+       <height>1080</height>
+      </size>
+     </property>
+     <property name="styleSheet">
+      <string notr="true"/>
+     </property>
+     <widget class="QLabel" name="SystemStatus_Label">
+      <property name="geometry">
+       <rect>
+        <x>37</x>
+        <y>110</y>
+        <width>221</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SystemStatus_Label {
+    border-image: url(IMAGE_PATH/SystemStatus_Down.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="StatusCamera_Label">
+      <property name="geometry">
+       <rect>
+        <x>273</x>
+        <y>119</y>
+        <width>131</width>
+        <height>51</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#StatusCamera_Label {
+    border-image: url(IMAGE_PATH/StatusCamera_Down.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="StatusESP32_Label">
+      <property name="geometry">
+       <rect>
+        <x>411</x>
+        <y>119</y>
+        <width>131</width>
+        <height>51</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#StatusESP32_Label {
+    border-image: url(IMAGE_PATH/SatusESP32_Down.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="Calibration_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>39</x>
+        <y>206</y>
+        <width>201</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#Calibration_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="SaveCSV_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>258</x>
+        <y>206</y>
+        <width>201</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#SaveCSV_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="ExtruderPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>45</x>
+        <y>387</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#ExtruderPlay_Label {
+    border-image: url(IMAGE_PATH/PlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="FansPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>45</x>
+        <y>488</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#FansPlay_Label {
+    border-image: url(IMAGE_PATH/PlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="Extruder_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>148</x>
+        <y>425</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#Extruder_DoubleSpinBox {
+     color: white;
+        background-color: #33383D;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#Extruder_DoubleSpinBox::up-button,
+QDoubleSpinBox#Extruder_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>2</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.200000000000000</double>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="ExtruderPlay_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>44</x>
+        <y>388</y>
+        <width>71</width>
+        <height>70</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#ExtruderPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="FansPlay_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>40</x>
+        <y>480</y>
+        <width>81</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#FansPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="ExtruderText_Label">
+      <property name="geometry">
+       <rect>
+        <x>151</x>
+        <y>384</y>
+        <width>231</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#ExtruderText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+}</string>
+      </property>
+      <property name="text">
+       <string>Extruder Motor (RPM)</string>
+      </property>
+     </widget>
+     <widget class="QSpinBox" name="Fans_SpinBox">
+      <property name="geometry">
+       <rect>
+        <x>147</x>
+        <y>526</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QSpinBox#Fans_SpinBox {
+     color: white;
+        background-color: #33383D;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QSpinBox#Fans_SpinBox::up-button,
+QSpinBox#Fans_SpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="maximum">
+       <number>100</number>
+      </property>
+      <property name="value">
+       <number>65</number>
+      </property>
+     </widget>
+     <widget class="QLabel" name="FansText_Label">
+      <property name="geometry">
+       <rect>
+        <x>151</x>
+        <y>484</y>
+        <width>231</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#FansText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+}</string>
+      </property>
+      <property name="text">
+       <string>Fans (PWM %)</string>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>522</x>
+        <y>365</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterPlay_Label {
+    border-image: url(IMAGE_PATH/InactivePlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="DiameterPlay_PushButton">
+      <property name="enabled">
+       <bool>false</bool>
+      </property>
+      <property name="geometry">
+       <rect>
+        <x>521</x>
+        <y>366</y>
+        <width>71</width>
+        <height>70</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#DiameterPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="Diameter_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>624</x>
+        <y>404</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#Diameter_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;
+}
+
+QDoubleSpinBox#Diameter_DoubleSpinBox::up-button,
+QDoubleSpinBox#Diameter_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>2</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterText_Label">
+      <property name="geometry">
+       <rect>
+        <x>629</x>
+        <y>362</y>
+        <width>231</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>Target Diameter (mm)</string>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="DiameterKp_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>523</x>
+        <y>520</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#DiameterKp_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;
+}
+
+QDoubleSpinBox#DiameterKp_DoubleSpinBox::up-button,
+QDoubleSpinBox#DiameterKp_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterKpText_Label">
+      <property name="geometry">
+       <rect>
+        <x>529</x>
+        <y>478</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterKpText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Kp</string>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="DiameterKi_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>660</x>
+        <y>520</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#DiameterKi_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;
+}
+
+QDoubleSpinBox#DiameterKi_DoubleSpinBox::up-button,
+QDoubleSpinBox#DiameterKi_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterKiText_Label">
+      <property name="geometry">
+       <rect>
+        <x>666</x>
+        <y>478</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterKiText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Ki</string>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="DiameterKd_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>795</x>
+        <y>520</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#DiameterKd_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;
+}
+
+QDoubleSpinBox#DiameterKd_DoubleSpinBox::up-button,
+QDoubleSpinBox#DiameterKd_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterKdText_Label">
+      <property name="geometry">
+       <rect>
+        <x>801</x>
+        <y>478</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterKdText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Kd</string>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterOpen_Label">
+      <property name="geometry">
+       <rect>
+        <x>534</x>
+        <y>269</y>
+        <width>190</width>
+        <height>64</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterOpen_Label {
+    border-image: url(IMAGE_PATH/OpenLoop_Active.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="DiameterClosed_Label">
+      <property name="geometry">
+       <rect>
+        <x>725</x>
+        <y>269</y>
+        <width>190</width>
+        <height>64</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#DiameterClosed_Label {
+    border-image: url(IMAGE_PATH/ClosedLoop_Inactive.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempClosed_Label">
+      <property name="geometry">
+       <rect>
+        <x>250</x>
+        <y>676</y>
+        <width>190</width>
+        <height>64</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempClosed_Label {
+    border-image: url(IMAGE_PATH/ClosedLoop_Inactive.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempOpen_Label">
+      <property name="geometry">
+       <rect>
+        <x>59</x>
+        <y>676</y>
+        <width>190</width>
+        <height>64</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempOpen_Label {
+    border-image: url(IMAGE_PATH/OpenLoop_Active.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempText_Label">
+      <property name="geometry">
+       <rect>
+        <x>153</x>
+        <y>768</y>
+        <width>281</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>Target Temperature (Celsius)</string>
+      </property>
+     </widget>
+     <widget class="QSpinBox" name="Temp_SpinBox">
+      <property name="geometry">
+       <rect>
+        <x>149</x>
+        <y>810</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QSpinBox#Temp_SpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QSpinBox#Temp_SpinBox::up-button,
+QSpinBox#Temp_SpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="maximum">
+       <number>130</number>
+      </property>
+      <property name="value">
+       <number>100</number>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>47</x>
+        <y>772</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempPlay_Label {
+    border-image: url(IMAGE_PATH/InactivePlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="TempPlay_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>42</x>
+        <y>764</y>
+        <width>81</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#TempPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempPWMText_Label">
+      <property name="geometry">
+       <rect>
+        <x>153</x>
+        <y>865</y>
+        <width>271</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempPWMText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+}</string>
+      </property>
+      <property name="text">
+       <string>Cartridge Heater (PWM %)</string>
+      </property>
+     </widget>
+     <widget class="QSpinBox" name="TempPWM_SpinBox">
+      <property name="geometry">
+       <rect>
+        <x>149</x>
+        <y>907</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QSpinBox#TempPWM_SpinBox {
+     color: white;
+        background-color: #33383D;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QSpinBox#TempPWM_SpinBox::up-button,
+QSpinBox#TempPWM_SpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="maximum">
+       <number>100</number>
+      </property>
+      <property name="value">
+       <number>50</number>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempPWMPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>47</x>
+        <y>869</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempPWMPlay_Label {
+    border-image: url(IMAGE_PATH/PlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="TempPWMPlay_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>42</x>
+        <y>861</y>
+        <width>81</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#TempPWMPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="TempKi_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>186</x>
+        <y>1004</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#TempKi_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#TempKi_DoubleSpinBox::up-button,
+QDoubleSpinBox#TempKi_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempKdText_Label">
+      <property name="geometry">
+       <rect>
+        <x>327</x>
+        <y>962</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempKdText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Kd</string>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempKiText_Label">
+      <property name="geometry">
+       <rect>
+        <x>192</x>
+        <y>962</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempKiText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Ki</string>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="TempKp_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>49</x>
+        <y>1004</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#TempKp_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#TempKp_DoubleSpinBox::up-button,
+QDoubleSpinBox#TempKp_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="TempKd_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>321</x>
+        <y>1004</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#TempKd_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#TempKd_DoubleSpinBox::up-button,
+QDoubleSpinBox#TempKd_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="TempKpText_Label">
+      <property name="geometry">
+       <rect>
+        <x>55</x>
+        <y>962</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#TempKpText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Kp</string>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="SpoolerKi_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>660</x>
+        <y>1004</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#SpoolerKi_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#SpoolerKi_DoubleSpinBox::up-button,
+QDoubleSpinBox#SpoolerKi_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="SpoolerKd_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>795</x>
+        <y>1004</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#SpoolerKd_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#SpoolerKd_DoubleSpinBox::up-button,
+QDoubleSpinBox#SpoolerKd_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerKpText_Label">
+      <property name="geometry">
+       <rect>
+        <x>529</x>
+        <y>962</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerKpText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Kp</string>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="SpoolerKp_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>523</x>
+        <y>1004</y>
+        <width>121</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#SpoolerKp_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#SpoolerKp_DoubleSpinBox::up-button,
+QDoubleSpinBox#SpoolerKp_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>3</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>0.400000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerKiText_Label">
+      <property name="geometry">
+       <rect>
+        <x>666</x>
+        <y>962</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerKiText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Ki</string>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerKdText_Label">
+      <property name="geometry">
+       <rect>
+        <x>801</x>
+        <y>962</y>
+        <width>101</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerKdText_Label{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>PID - Kd</string>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerPWMText_Label">
+      <property name="geometry">
+       <rect>
+        <x>628</x>
+        <y>865</y>
+        <width>271</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerPWMText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+}</string>
+      </property>
+      <property name="text">
+       <string>Spooler Motor (PWM %)</string>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="SpoolerPWMPlay_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>517</x>
+        <y>861</y>
+        <width>81</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#SpoolerPWMPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerPWMPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>522</x>
+        <y>869</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerPWMPlay_Label {
+    border-image: url(IMAGE_PATH/PlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QSpinBox" name="SpoolerPWM_SpinBox">
+      <property name="geometry">
+       <rect>
+        <x>624</x>
+        <y>907</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QSpinBox#SpoolerPWM_SpinBox {
+     color: white;
+        background-color: #33383D;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QSpinBox#SpoolerPWM_SpinBox::up-button,
+QSpinBox#SpoolerPWM_SpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="maximum">
+       <number>100</number>
+      </property>
+      <property name="value">
+       <number>50</number>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerText_Label">
+      <property name="geometry">
+       <rect>
+        <x>630</x>
+        <y>769</y>
+        <width>231</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: #33383D;
+}</string>
+      </property>
+      <property name="text">
+       <string>Target RPM (RPM)</string>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="SpoolerPlay_PushButton">
+      <property name="enabled">
+       <bool>false</bool>
+      </property>
+      <property name="geometry">
+       <rect>
+        <x>522</x>
+        <y>773</y>
+        <width>71</width>
+        <height>70</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::StrongFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#SpoolerPlay_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="Spooler_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>625</x>
+        <y>811</y>
+        <width>291</width>
+        <height>31</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#Spooler_DoubleSpinBox {
+     color: #33383D;
+        background-color: #131517;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 18px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#Spooler_DoubleSpinBox::up-button,
+QDoubleSpinBox#Spooler_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>2</number>
+      </property>
+      <property name="maximum">
+       <double>60.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>30.000000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerPlay_Label">
+      <property name="geometry">
+       <rect>
+        <x>523</x>
+        <y>772</y>
+        <width>69</width>
+        <height>69</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerPlay_Label {
+    border-image: url(IMAGE_PATH/PlayButton.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QRadioButton" name="DiameterOpen_RadioButton">
+      <property name="geometry">
+       <rect>
+        <x>530</x>
+        <y>265</y>
+        <width>191</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QRadioButton#DiameterOpen_RadioButton{
+        color: transparent;
+    }
+
+QRadioButton#DiameterOpen_RadioButton::indicator {
+        width: 0px;
+        height: 0px;
+        border: none;
+        background: transparent;
+    }</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QRadioButton" name="DiameterClosed_RadioButton">
+      <property name="geometry">
+       <rect>
+        <x>727</x>
+        <y>266</y>
+        <width>191</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QRadioButton#DiameterClosed_RadioButton{
+        color: transparent;
+    }
+
+QRadioButton#DiameterClosed_RadioButton::indicator {
+        width: 0px;
+        height: 0px;
+        border: none;
+        background: transparent;
+    }</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QRadioButton" name="TempClosed_RadioButton">
+      <property name="geometry">
+       <rect>
+        <x>253</x>
+        <y>673</y>
+        <width>191</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QRadioButton#TempClosed_RadioButton{
+        color: transparent;
+    }
+
+QRadioButton#TempClosed_RadioButton::indicator {
+        width: 0px;
+        height: 0px;
+        border: none;
+        background: transparent;
+    }</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QRadioButton" name="TempOpen_RadioButton">
+      <property name="geometry">
+       <rect>
+        <x>56</x>
+        <y>672</y>
+        <width>191</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QRadioButton#TempOpen_RadioButton{
+        color: transparent;
+    }
+
+QRadioButton#TempOpen_RadioButton::indicator {
+        width: 0px;
+        height: 0px;
+        border: none;
+        background: transparent;
+    }</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QRadioButton" name="SpoolerOpen_RadioButton">
+      <property name="geometry">
+       <rect>
+        <x>530</x>
+        <y>671</y>
+        <width>191</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QRadioButton#SpoolerOpen_RadioButton{
+        color: transparent;
+    }
+
+QRadioButton#SpoolerOpen_RadioButton::indicator {
+        width: 0px;
+        height: 0px;
+        border: none;
+        background: transparent;
+    }</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QRadioButton" name="SpoolerClosed_RadioButton">
+      <property name="geometry">
+       <rect>
+        <x>727</x>
+        <y>672</y>
+        <width>191</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QRadioButton#SpoolerClosed_RadioButton{
+        color: transparent;
+    }
+
+QRadioButton#SpoolerClosed_RadioButton::indicator {
+        width: 0px;
+        height: 0px;
+        border: none;
+        background: transparent;
+    }</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerClosed_Label">
+      <property name="geometry">
+       <rect>
+        <x>725</x>
+        <y>676</y>
+        <width>190</width>
+        <height>64</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerClosed_Label {
+    border-image: url(IMAGE_PATH/ClosedLoop_Inactive.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="SpoolerOpen_Label">
+      <property name="geometry">
+       <rect>
+        <x>534</x>
+        <y>676</y>
+        <width>190</width>
+        <height>64</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#SpoolerOpen_Label {
+    border-image: url(IMAGE_PATH/OpenLoop_Active.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="RawCam_Label">
+      <property name="geometry">
+       <rect>
+        <x>972</x>
+        <y>110</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#RawCam_Label {
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="RawCamText_Label">
+      <property name="geometry">
+       <rect>
+        <x>971</x>
+        <y>110</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#RawCamText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>RAW</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="GaussianCamText_Label">
+      <property name="geometry">
+       <rect>
+        <x>1441</x>
+        <y>109</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#GaussianCamText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>GAUSSIAN</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="GaussianCam_Label">
+      <property name="geometry">
+       <rect>
+        <x>1442</x>
+        <y>109</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#GaussianCam_Label {
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="ScanCamText_Label">
+      <property name="geometry">
+       <rect>
+        <x>1441</x>
+        <y>410</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#ScanCamText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>SCAN</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="BinaryCamText_Label">
+      <property name="geometry">
+       <rect>
+        <x>971</x>
+        <y>411</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#BinaryCamText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>BINARY</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="ScanCam_Label">
+      <property name="geometry">
+       <rect>
+        <x>1442</x>
+        <y>410</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#ScanCam_Label {
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="BinaryCam_Label">
+      <property name="geometry">
+       <rect>
+        <x>972</x>
+        <y>411</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#BinaryCam_Label {
+    border-image: url(IMAGE_PATH/ConnectCam.png)
+                  0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QWidget" name="DiameterGraph_Widget" native="true">
+      <property name="geometry">
+       <rect>
+        <x>999</x>
+        <y>789</y>
+        <width>231</width>
+        <height>211</height>
+       </rect>
+      </property>
+     </widget>
+     <widget class="QWidget" name="TempGraph_Widget" native="true">
+      <property name="geometry">
+       <rect>
+        <x>1319</x>
+        <y>789</y>
+        <width>231</width>
+        <height>211</height>
+       </rect>
+      </property>
+     </widget>
+     <widget class="QWidget" name="SpoolerGraph_Widget" native="true">
+      <property name="geometry">
+       <rect>
+        <x>1629</x>
+        <y>779</y>
+        <width>241</width>
+        <height>231</height>
+       </rect>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="Info_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>1830</x>
+        <y>0</y>
+        <width>91</width>
+        <height>91</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#Info_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="MainPageBG_Label">
+      <property name="geometry">
+       <rect>
+        <x>0</x>
+        <y>0</y>
+        <width>1920</width>
+        <height>1080</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QWidget#MainPageBG_Label {
+    border-image: url(IMAGE_PATH/Background.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <zorder>MainPageBG_Label</zorder>
+     <zorder>ScanCam_Label</zorder>
+     <zorder>BinaryCam_Label</zorder>
+     <zorder>RawCam_Label</zorder>
+     <zorder>GaussianCam_Label</zorder>
+     <zorder>SpoolerClosed_Label</zorder>
+     <zorder>SpoolerOpen_Label</zorder>
+     <zorder>SpoolerPlay_Label</zorder>
+     <zorder>SpoolerPWMPlay_Label</zorder>
+     <zorder>TempClosed_Label</zorder>
+     <zorder>TempOpen_Label</zorder>
+     <zorder>DiameterOpen_Label</zorder>
+     <zorder>DiameterClosed_Label</zorder>
+     <zorder>SystemStatus_Label</zorder>
+     <zorder>StatusCamera_Label</zorder>
+     <zorder>StatusESP32_Label</zorder>
+     <zorder>Calibration_PushButton</zorder>
+     <zorder>SaveCSV_PushButton</zorder>
+     <zorder>ExtruderPlay_Label</zorder>
+     <zorder>FansPlay_Label</zorder>
+     <zorder>Extruder_DoubleSpinBox</zorder>
+     <zorder>ExtruderPlay_PushButton</zorder>
+     <zorder>FansPlay_PushButton</zorder>
+     <zorder>ExtruderText_Label</zorder>
+     <zorder>Fans_SpinBox</zorder>
+     <zorder>FansText_Label</zorder>
+     <zorder>DiameterPlay_Label</zorder>
+     <zorder>DiameterPlay_PushButton</zorder>
+     <zorder>Diameter_DoubleSpinBox</zorder>
+     <zorder>DiameterText_Label</zorder>
+     <zorder>DiameterKp_DoubleSpinBox</zorder>
+     <zorder>DiameterKpText_Label</zorder>
+     <zorder>DiameterKi_DoubleSpinBox</zorder>
+     <zorder>DiameterKiText_Label</zorder>
+     <zorder>DiameterKd_DoubleSpinBox</zorder>
+     <zorder>DiameterKdText_Label</zorder>
+     <zorder>TempText_Label</zorder>
+     <zorder>Temp_SpinBox</zorder>
+     <zorder>TempPlay_Label</zorder>
+     <zorder>TempPlay_PushButton</zorder>
+     <zorder>TempPWMText_Label</zorder>
+     <zorder>TempPWM_SpinBox</zorder>
+     <zorder>TempPWMPlay_Label</zorder>
+     <zorder>TempPWMPlay_PushButton</zorder>
+     <zorder>TempKi_DoubleSpinBox</zorder>
+     <zorder>TempKdText_Label</zorder>
+     <zorder>TempKiText_Label</zorder>
+     <zorder>TempKp_DoubleSpinBox</zorder>
+     <zorder>TempKd_DoubleSpinBox</zorder>
+     <zorder>TempKpText_Label</zorder>
+     <zorder>SpoolerKi_DoubleSpinBox</zorder>
+     <zorder>SpoolerKd_DoubleSpinBox</zorder>
+     <zorder>SpoolerKpText_Label</zorder>
+     <zorder>SpoolerKp_DoubleSpinBox</zorder>
+     <zorder>SpoolerKiText_Label</zorder>
+     <zorder>SpoolerKdText_Label</zorder>
+     <zorder>SpoolerPWMText_Label</zorder>
+     <zorder>SpoolerPWMPlay_PushButton</zorder>
+     <zorder>SpoolerPWM_SpinBox</zorder>
+     <zorder>SpoolerText_Label</zorder>
+     <zorder>SpoolerPlay_PushButton</zorder>
+     <zorder>Spooler_DoubleSpinBox</zorder>
+     <zorder>DiameterOpen_RadioButton</zorder>
+     <zorder>DiameterClosed_RadioButton</zorder>
+     <zorder>TempClosed_RadioButton</zorder>
+     <zorder>TempOpen_RadioButton</zorder>
+     <zorder>SpoolerOpen_RadioButton</zorder>
+     <zorder>SpoolerClosed_RadioButton</zorder>
+     <zorder>RawCamText_Label</zorder>
+     <zorder>GaussianCamText_Label</zorder>
+     <zorder>ScanCamText_Label</zorder>
+     <zorder>BinaryCamText_Label</zorder>
+     <zorder>DiameterGraph_Widget</zorder>
+     <zorder>TempGraph_Widget</zorder>
+     <zorder>SpoolerGraph_Widget</zorder>
+     <zorder>Info_PushButton</zorder>
+    </widget>
+    <widget class="QWidget" name="C_InfoPage">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="minimumSize">
+      <size>
+       <width>960</width>
+       <height>540</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>3840</width>
+       <height>1080</height>
+      </size>
+     </property>
+     <property name="styleSheet">
+      <string notr="true"/>
+     </property>
+     <widget class="QPushButton" name="InfoBack_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>1680</x>
+        <y>-5</y>
+        <width>241</width>
+        <height>91</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#InfoBack_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="InfoPageBG_Label">
+      <property name="geometry">
+       <rect>
+        <x>0</x>
+        <y>0</y>
+        <width>1920</width>
+        <height>1080</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QWidget#InfoPageBG_Label {
+    border-image: url(IMAGE_PATH/Info_Background.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <zorder>InfoPageBG_Label</zorder>
+     <zorder>InfoBack_PushButton</zorder>
+    </widget>
+    <widget class="QWidget" name="B_CalibrationPage">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="minimumSize">
+      <size>
+       <width>960</width>
+       <height>540</height>
+      </size>
+     </property>
+     <property name="maximumSize">
+      <size>
+       <width>1920</width>
+       <height>1080</height>
+      </size>
+     </property>
+     <property name="styleSheet">
+      <string notr="true"/>
+     </property>
+     <widget class="QProgressBar" name="Calibration_ProgressBar">
+      <property name="geometry">
+       <rect>
+        <x>1180</x>
+        <y>712</y>
+        <width>711</width>
+        <height>131</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">
+            QProgressBar {
+                font-family: &quot;Agency FB&quot;;
+                font-size: 24px;
+                color: #33383D;
+                text-align: center;
+            }
+
+            QProgressBar::chunk {
+                background-color: #750014;
+            }
+</string>
+      </property>
+      <property name="value">
+       <number>0</number>
+      </property>
+     </widget>
+     <widget class="QLabel" name="CalibrationText_Label">
+      <property name="geometry">
+       <rect>
+        <x>990</x>
+        <y>740</y>
+        <width>231</width>
+        <height>71</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#CalibrationText_Label {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 40px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>Calibrating...</string>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="CalibrationStart_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>1410</x>
+        <y>925</y>
+        <width>491</width>
+        <height>131</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#CalibrationStart_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QPushButton" name="CalibrationBack_PushButton">
+      <property name="geometry">
+       <rect>
+        <x>1681</x>
+        <y>-3</y>
+        <width>241</width>
+        <height>91</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QPushButton#CalibrationBack_PushButton {
+    border-radius: 10px;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QDoubleSpinBox" name="Calibration_DoubleSpinBox">
+      <property name="geometry">
+       <rect>
+        <x>970</x>
+        <y>980</y>
+        <width>401</width>
+        <height>81</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="focusPolicy">
+       <enum>Qt::FocusPolicy::ClickFocus</enum>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QDoubleSpinBox#Calibration_DoubleSpinBox {
+     color: white;
+        background-color: #33383D;
+
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 40px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+padding: 0px;}
+
+QDoubleSpinBox#Calibration_DoubleSpinBox::up-button,
+QDoubleSpinBox#Calibration_DoubleSpinBox::down-button {
+    width: 35px;
+   
+}</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+      <property name="specialValueText">
+       <string notr="true"/>
+      </property>
+      <property name="correctionMode">
+       <enum>QAbstractSpinBox::CorrectionMode::CorrectToNearestValue</enum>
+      </property>
+      <property name="decimals">
+       <number>2</number>
+      </property>
+      <property name="maximum">
+       <double>10.000000000000000</double>
+      </property>
+      <property name="singleStep">
+       <double>0.010000000000000</double>
+      </property>
+      <property name="value">
+       <double>1.750000000000000</double>
+      </property>
+     </widget>
+     <widget class="QLabel" name="BinaryCam_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>972</x>
+        <y>412</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#BinaryCam_Label_2 {
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="GaussianCamText_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>1441</x>
+        <y>110</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#GaussianCamText_Label_2{
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>GAUSSIAN</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="BinaryCamText_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>971</x>
+        <y>412</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#BinaryCamText_Label_2 {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>BINARY</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="ScanCamText_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>1441</x>
+        <y>411</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#ScanCamText_Label_2 {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>SCAN</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="RawCamText_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>971</x>
+        <y>111</y>
+        <width>131</width>
+        <height>41</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="font">
+       <font>
+        <family>Agency FB</family>
+        <pointsize>-1</pointsize>
+        <bold>true</bold>
+       </font>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#RawCamText_Label_2 {
+font-family: &quot;Agency FB&quot;;      /* Change text type */
+        font-size: 21.5px;           /* Change text size */
+ font-weight: bold;         /* Optional: Bold text */
+color: white;
+background-color: black;
+}</string>
+      </property>
+      <property name="text">
+       <string>RAW</string>
+      </property>
+      <property name="alignment">
+       <set>Qt::AlignmentFlag::AlignCenter</set>
+      </property>
+     </widget>
+     <widget class="QLabel" name="GaussianCam_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>1442</x>
+        <y>110</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#GaussianCam_Label_2 {
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="ScanCam_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>1442</x>
+        <y>411</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#ScanCam_Label_2 {
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="RawCam_Label_2">
+      <property name="geometry">
+       <rect>
+        <x>972</x>
+        <y>111</y>
+        <width>455</width>
+        <height>285</height>
+       </rect>
+      </property>
+      <property name="sizePolicy">
+       <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
+        <horstretch>0</horstretch>
+        <verstretch>0</verstretch>
+       </sizepolicy>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QLabel#RawCam_Label_2{
+    border-image: url(IMAGE_PATH/ConnectCam.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <widget class="QLabel" name="CalibrationPageBG_Label">
+      <property name="geometry">
+       <rect>
+        <x>0</x>
+        <y>0</y>
+        <width>1920</width>
+        <height>1080</height>
+       </rect>
+      </property>
+      <property name="styleSheet">
+       <string notr="true">QWidget#CalibrationPageBG_Label {
+    border-image: url(IMAGE_PATH/Calibration_Background.png) 0 0 0 0 stretch stretch;
+}</string>
+      </property>
+      <property name="text">
+       <string/>
+      </property>
+     </widget>
+     <zorder>CalibrationPageBG_Label</zorder>
+     <zorder>ScanCam_Label_2</zorder>
+     <zorder>BinaryCam_Label_2</zorder>
+     <zorder>GaussianCam_Label_2</zorder>
+     <zorder>RawCam_Label_2</zorder>
+     <zorder>Calibration_ProgressBar</zorder>
+     <zorder>CalibrationText_Label</zorder>
+     <zorder>CalibrationStart_PushButton</zorder>
+     <zorder>CalibrationBack_PushButton</zorder>
+     <zorder>Calibration_DoubleSpinBox</zorder>
+     <zorder>GaussianCamText_Label_2</zorder>
+     <zorder>BinaryCamText_Label_2</zorder>
+     <zorder>ScanCamText_Label_2</zorder>
+     <zorder>RawCamText_Label_2</zorder>
+    </widget>
+   </widget>
+  </widget>
+  <widget class="QMenuBar" name="menubar">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>1920</width>
+     <height>33</height>
+    </rect>
+   </property>
+  </widget>
+  <widget class="QStatusBar" name="statusbar">
+   <property name="sizeGripEnabled">
+    <bool>false</bool>
+   </property>
+  </widget>
+ </widget>
+ <resources>
+  <include location="FrED_GUI_Resources.qrc"/>
+ </resources>
+ <connections/>
+</ui>

@@ -1,0 +1,14 @@
+Source: fred-3.0
+Section: education
+Priority: optional
+Maintainer: FrED 3.0
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: fred-3.0
+Architecture: arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Educational FrED filament extrusion system
+ Educational filament extrusion control and monitoring software
+ for the Raspberry Pi.

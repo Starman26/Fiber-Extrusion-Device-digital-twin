@@ -14,6 +14,17 @@ apps/gui/release/
 # Generated results
 outputs/
 
+# FrED 3.0 GUI build (apps/fred3/packaging/build_deb.sh)
+apps/fred3/build/
+apps/fred3/dist/
+apps/fred3/.venv-build/
+apps/fred3/debian/fred-3.0/
+apps/fred3/debian/.debhelper/
+apps/fred3/debian/files
+apps/fred3/debian/*.substvars
+apps/fred3/debian/debhelper-build-stamp
+*.deb
+
 # Recorded device sessions (large, kept locally and in Supabase)
 validation/data/retrieval/
 
@@ -39,3 +50,4 @@ desktop.ini
 # Logs
 *.log
 npm-debug.log*
+*.egg-info/

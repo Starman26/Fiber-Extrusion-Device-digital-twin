@@ -1,0 +1,4 @@
+width_calibration_source: through-origin fit of the camera width [px] against the Keyence IG-028, session shadow_20261124_154642 (0.008514 mm/px, corr 0.86, RMSE 0.089 mm; GUI default was 0.0105966)
+width_min_sharpness: 0.0
+width_mm_per_px: 0.0085
+width_offset_mm: 0.0

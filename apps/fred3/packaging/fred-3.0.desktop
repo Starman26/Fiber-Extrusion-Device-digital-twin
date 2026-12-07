@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=FrED 3.0
+Comment=FrED 3.0 Filament Extrusion System
+Exec=/opt/FrED_3.0/FrED_3.0
+Icon=fred-3.0
+Terminal=false
+Categories=Education;Science;Engineering;
+StartupNotify=true
