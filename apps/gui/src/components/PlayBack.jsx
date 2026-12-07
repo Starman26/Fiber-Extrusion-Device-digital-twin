@@ -701,6 +701,8 @@ export default function PlayBack() {
         {pane === 'app' && !session && (
           cloud ? <ExperimentLibrary onOpen={openCloud} /> : (
             <div className="playback-empty">
+              {/* No project yet (no cloud data): welcome without the @name */}
+              <h1 className="playback-welcome">Welcome to Digital Twin Modeler</h1>
               <p>Open a session CSV to map temperature across the run.</p>
               <label className="playback-pill playback-open">
                 Open CSV

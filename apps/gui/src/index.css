@@ -1134,12 +1134,17 @@ body,
   flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   gap: 12px;
   padding: 0 28px 8vh;
   color: var(--muted);
   font-size: 0.92rem;
+  text-align: center;
+}
+
+.playback-empty .playback-welcome {
+  margin-bottom: 20px;
 }
 
 .playback-library {
