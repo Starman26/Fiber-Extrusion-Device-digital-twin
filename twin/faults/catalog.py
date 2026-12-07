@@ -1,7 +1,7 @@
 """Fault catalog, grouped like industrial extruder and winder faults.
 
 Each fault sets block health values while active. "physical": also reproduced on the FrED by
-fred-device-mod/twin_faults.py. One fixed severity per fault.
+apps/fred3/python/twin/faults.py (FrED 3.0) and fred-device-mod/twin_faults.py (MIT FrED). One fixed severity per fault.
 """
 
 FAULTS = {

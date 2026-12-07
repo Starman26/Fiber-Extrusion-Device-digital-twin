@@ -1,43 +1,39 @@
-"""FrEDTwin: fixed wiring of components, control loops of the chosen machine, timed run inputs and fault injection."""
-import bisect
-import json
+"""FrEDTwin: runs the FrED twin graph (twin/graph.py) over time with run inputs, a schedule, faults and health."""
 import random
 
 import pandas as pd
 
-from twin.components import (FeedStepper, Nozzle, Heater, Thermistor, DCMotor, Encoder,
-                             Spool, Fans, FilamentTemperature, Spinline, Camera)
-from twin.components.expression_block import ExpressionBlock
-from twin.model_io import load_model
-from twin.control import SETPOINTS, TemperatureLoop, MotorLoop, DiameterLoop
-from twin.control import SETPOINTS_MIT, TemperaturePID, SpoolerPID
+from twin.control.machines import MACHINES, FRED3_PLANT_FILE, fred3_plant as _fred3_plant, profile as machine_profile
+from twin.control.controllers import MODES
+from twin.graph import build_graph
 from twin.health import HealthIndex
 
-MACHINES = {
-    # MIT FrED, Work Station 8 (fred-device GUI): duty %, temperature and spooler PIDs, no diameter loop.
-    "mit": {"setpoints": SETPOINTS_MIT, "sensors": {"thermistor": {"Ts": 0.1, "alpha": 0.1667}, "encoder": {"Ts": 0.1}},
-            "health": {"heater_pwm_nom": 12.0, "heater_pwm_max": 100.0, "motor_pwm_nom": 35.0, "motor_pwm_max": 100.0}},
-    # Edu FrED V3.0 ESP32 firmware: PWM counts, diameter/rpm cascade. Heater range 2-15/255 is too low for the identified heater.
-    "v3": {"setpoints": {**SETPOINTS, "rpm": 30.0}, "sensors": {"thermistor": {"Ts": 0.2, "alpha": 0.3}, "encoder": {"Ts": 0.01}},
-           "health": {"heater_pwm_nom": 8.0, "heater_pwm_max": 15.0, "motor_pwm_nom": 120.0, "motor_pwm_max": 255.0}},
-}
+BLOCKS = ("stepper", "nozzle", "heater", "thermistor", "motor", "encoder", "spool", "fans", "filament", "spinline", "camera")
+
+
+def fred3_plant():
+    return _fred3_plant(FRED3_PLANT_FILE)
+
 
 # Run inputs settable by a schedule entry (the MIT GUI knobs).
 SETTABLE = ("temperature_setpoint", "temperature_kp", "temperature_ki", "temperature_kd", "heater_mode", "heater_pwm",
             "rpm_setpoint", "motor_kp", "motor_ki", "motor_kd", "motor_mode", "motor_pwm",
-            "feed_rpm", "fan_pwm", "diameter_setpoint", "label")
-MODES = ("closed", "open", "off")
+            "feed_rpm", "fan_pwm", "diameter_setpoint", "label",
+            "diameter_mode", "diameter_kp", "diameter_ki", "diameter_kd")
 
 
 class FrEDTwin:
-    """FrED digital twin.
+    """FrED digital twin: the graph of twin/graph.py (self.graph) plus run inputs, schedule, faults and health.
 
-    machine: "mit" (default) or "v3". physics: "model" (twin/model_definition.py) or "handcoded" (twin/components).
+    machine: "mit" (default), "v3" or "fred3" (FrED 3.0: ESP32 loops in %, diameter loop on with diameter_mode
+    "closed", diameter_gains). physics: "model" (twin/model_definition.py) or "handcoded" (twin/components).
     model: dict or JSON path overriding the definition file.
     Run inputs: setpoints, feed_rpm, fan_pwm, gains, first_dt (MIT windup, s), heater/motor mode ("closed", "open", "off")
     and pwm [%]. schedule: [{"t": s, "set": {...}}] with keys from SETTABLE.
     drive: recorded {"t", "heater_pwm", "motor_pwm"} [%] replayed with zero-order hold, bypassing the controllers.
     initial_temperature: warm start [degC]. diameter_sign, control_enable_t: V3.0 only.
+    observers: names from twin.graph.OBSERVERS attached to the graph; they act when graph.correct() is called with
+    real measurements (twin/sync.py does it for the synced twin).
     """
 
     def __init__(self, faults=(), seed=0, t_end=1800.0, dt=0.01, log_every=10, warmup=200.0,
@@ -45,28 +41,13 @@ class FrEDTwin:
                  diameter_setpoint=None, temperature_setpoint=None, rpm_setpoint=None, feed_rpm=None, fan_pwm=None,
                  temperature_gains=None, motor_gains=None, first_dt=None,
                  heater_mode="closed", heater_pwm=0.0, motor_mode="closed", motor_pwm=0.0, schedule=(),
-                 drive=None, initial_temperature=None, machine="mit", physics="model", model=None):
+                 drive=None, initial_temperature=None, machine="mit", physics="model", model=None,
+                 diameter_mode="off", diameter_gains=None, observers=()):
         random.seed(seed)
-        if machine not in MACHINES:
-            raise ValueError(f"unknown machine '{machine}', expected one of {sorted(MACHINES)}")
-        profile = MACHINES[machine]
+        profile = machine_profile(machine)
         self.machine = machine
         self.faults, self.t_end, self.dt, self.log_every = list(faults), t_end, dt, log_every
         self.warmup, self.control_enable_t, self.fail_hold = warmup, control_enable_t, fail_hold
-        self.blocks = {
-            "stepper": FeedStepper(), "nozzle": Nozzle(), "heater": Heater(),
-            "thermistor": Thermistor(**profile["sensors"]["thermistor"]),
-            "motor": DCMotor(), "encoder": Encoder(**profile["sensors"]["encoder"]), "spool": Spool(), "fans": Fans(),
-            "filament": FilamentTemperature(), "spinline": Spinline(), "camera": Camera(),
-        }
-        if isinstance(model, str):
-            with open(model, encoding="utf-8") as fh:
-                model = json.load(fh)
-        if model is None and physics == "model":
-            model = load_model()
-        if model is not None:
-            for definition in model["blocks"]:
-                self.blocks[definition["id"]] = ExpressionBlock(definition)
         sp = profile["setpoints"]
         d_sp = sp["diameter"] if diameter_setpoint is None else diameter_setpoint
         T_sp = sp["temperature"] if temperature_setpoint is None else temperature_setpoint
@@ -74,24 +55,27 @@ class FrEDTwin:
         self.setpoints = {"diameter": d_sp, "temperature": T_sp, "rpm": rpm_sp}
         self.inputs = {"feed_rpm": sp["feed_rpm"] if feed_rpm is None else feed_rpm,
                        "fan_pwm": sp["fan_pwm"] if fan_pwm is None else fan_pwm}
-        self.modes = {"heater_mode": heater_mode, "heater_pwm": heater_pwm, "motor_mode": motor_mode, "motor_pwm": motor_pwm}
+        self.modes = {"heater_mode": heater_mode, "heater_pwm": heater_pwm, "motor_mode": motor_mode, "motor_pwm": motor_pwm,
+                      "diameter_mode": diameter_mode}
         self.label = ""
         self.schedule = sorted((dict(entry) for entry in schedule), key=lambda e: e["t"])
         self._next_entry = 0
-        if machine == "mit":
-            self.temperature_loop = TemperaturePID(setpoint=T_sp, first_dt=first_dt, **(temperature_gains or {}))
-            self.motor_loop = SpoolerPID(setpoint=rpm_sp, **(motor_gains or {}))
-            self.diameter_loop = None
-        else:
-            self.temperature_loop = TemperatureLoop(setpoint=T_sp)
-            self.motor_loop = MotorLoop()
-            self.diameter_loop = DiameterLoop(setpoint=d_sp, base_rpm=rpm_sp, sign=diameter_sign)
-        self.health_index = HealthIndex(d_sp=d_sp, T_sp=T_sp, T_max=T_sp + 10.0, **profile["health"])
         self.drive = None
         if drive is not None:
             self.drive = {"t": [float(v) for v in drive["t"]],
                           "heater_pwm": [float(v) for v in drive.get("heater_pwm", [])],
                           "motor_pwm": [float(v) for v in drive.get("motor_pwm", [])]}
+        self.graph = build_graph(machine=machine, physics=physics, model=model,
+                                 plant=fred3_plant() if machine == "fred3" else {}, observers=observers,
+                                 setpoints=self.setpoints, modes=self.modes, drive=self.drive,
+                                 temperature_gains=temperature_gains, motor_gains=motor_gains, diameter_gains=diameter_gains,
+                                 first_dt=first_dt, diameter_sign=diameter_sign, control_enable_t=control_enable_t)
+        self.controller = self.graph.nodes["controller"]
+        self.blocks = {name: self.graph.nodes[name] for name in BLOCKS}
+        self.temperature_loop = self.controller.temperature_loop
+        self.motor_loop = self.controller.motor_loop
+        self.diameter_loop = self.controller.diameter_loop
+        self.health_index = HealthIndex(d_sp=d_sp, T_sp=T_sp, T_max=T_sp + 10.0, **profile["health"])
         self.initial_temperature = initial_temperature
         if initial_temperature is not None:
             self._warm_start(float(initial_temperature))
@@ -105,24 +89,16 @@ class FrEDTwin:
             thermistor.state["filtered"] = T0
         if "T_f" in filament.state:
             filament.state["T_f"] = T0
-
-    def _driven(self, name, t):
-        d = self.drive
-        series = d[name]
-        if not series:
-            return 0.0
-        k = bisect.bisect_right(d["t"], t) - 1
-        return series[max(0, min(k, len(series) - 1))]
-
     # ------------------------------------------------------------------ run inputs
     def apply(self, changes: dict) -> None:
         """Set run inputs immediately."""
+        ctl = self.controller
         for key, value in changes.items():
             if key not in SETTABLE:
                 raise KeyError(f"'{key}' is not a run input; expected one of {SETTABLE}")
             if key == "label":
                 self.label = str(value)
-            elif key in ("heater_mode", "motor_mode"):
+            elif key in ("heater_mode", "motor_mode", "diameter_mode"):
                 if value not in MODES:
                     raise ValueError(f"{key} must be one of {MODES}")
                 self.modes[key] = value
@@ -136,102 +112,48 @@ class FrEDTwin:
                 self.health_index.T_sp, self.health_index.T_max = float(value), float(value) + 10.0
             elif key == "rpm_setpoint":
                 self.setpoints["rpm"] = float(value)
-                if self.machine == "mit":
-                    self.motor_loop.setpoint = float(value)
-                else:
-                    self.diameter_loop.pid.bias = float(value)
+                ctl.set_rpm_setpoint(float(value))
             elif key == "diameter_setpoint":
                 self.setpoints["diameter"] = float(value)
                 self.health_index.d_sp = float(value)
                 if self.diameter_loop is not None:
                     self.diameter_loop.setpoint = float(value)
             elif key.startswith("temperature_"):
-                self._set_gain(self.temperature_loop, key[len("temperature_"):], float(value))
+                ctl.set_gain(self.temperature_loop, key[len("temperature_"):], float(value))
             elif key.startswith("motor_"):
-                self._set_gain(self.motor_loop, key[len("motor_"):], float(value))
-
-    @staticmethod
-    def _set_gain(loop, name, value):
-        target = loop if hasattr(loop, name) else getattr(loop, "pid", None)
-        if target is None or not hasattr(target, name):
-            raise KeyError(f"loop has no gain '{name}'")
-        setattr(target, name, value)
+                ctl.set_gain(self.motor_loop, key[len("motor_"):], float(value))
+            elif key.startswith("diameter_"):
+                if ctl.DIAMETER_GAINS:
+                    ctl.set_gain(self.diameter_loop, key[len("diameter_"):], float(value))
 
     def _apply_schedule(self, t):
         while self._next_entry < len(self.schedule) and self.schedule[self._next_entry]["t"] <= t + 1e-9:
             self.apply(self.schedule[self._next_entry].get("set", {}))
             self._next_entry += 1
 
-    # ------------------------------------------------------------------ control
-    def _control(self, t, y):
-        m = self.modes
-        if self.drive is not None:
-            if hasattr(self.temperature_loop, "touch"):
-                self.temperature_loop.touch(t)
-                self.motor_loop.touch(t)
-            return self._driven("heater_pwm", t), self.setpoints["rpm"], self._driven("motor_pwm", t)
-        if self.machine == "mit":
-            if m["heater_mode"] == "closed":
-                heater = self.temperature_loop.update(t, y["measured_temperature"])
-            else:
-                self.temperature_loop.touch(t)
-                heater = m["heater_pwm"] if m["heater_mode"] == "open" else 0.0
-            target_rpm = self.setpoints["rpm"]
-            if m["motor_mode"] == "closed":
-                motor = self.motor_loop.update(t, target_rpm, y["measured_rpm"])
-            else:
-                self.motor_loop.touch(t)
-                motor = m["motor_pwm"] if m["motor_mode"] == "open" else 0.0
-            return heater, target_rpm, motor
-        if not self.diameter_loop.enabled and t >= self.control_enable_t:
-            self.diameter_loop.enable(y["measured_diameter"])
-        heater = self.temperature_loop.update(t, y["measured_temperature"]) if m["heater_mode"] == "closed" else (m["heater_pwm"] if m["heater_mode"] == "open" else 0.0)
-        target_rpm = self.diameter_loop.update(t, y["measured_diameter"])
-        motor = self.motor_loop.update(t, target_rpm, y["measured_rpm"]) if m["motor_mode"] == "closed" else (m["motor_pwm"] if m["motor_mode"] == "open" else 0.0)
-        return heater, target_rpm, motor
-
-    def _step(self, t, y):
-        b, dt = self.blocks, self.dt
+    # ------------------------------------------------------------------ run
+    def _step(self, t):
         self._apply_schedule(t)
         for fault in self.faults:
-            fault.apply(b, t)
-        heater_pwm, target_rpm, motor_pwm = self._control(t, y)
-
-        out = {"t": t, "heater_pwm": heater_pwm, "target_rpm": target_rpm, "motor_pwm": motor_pwm, **self.inputs}
-        out |= b["stepper"].step({"feed_rpm": out["feed_rpm"]}, dt)
-        out |= b["heater"].step({"heater_pwm": heater_pwm, "feed_speed": out["feed_speed"]}, dt)
-        out |= b["thermistor"].step({"hot_end_temperature": out["hot_end_temperature"], "t": t}, dt)
-        out |= b["nozzle"].step({"feed_speed": out["feed_speed"], "hot_end_temperature": out["hot_end_temperature"]}, dt)
-        out |= b["motor"].step({"motor_pwm": motor_pwm}, dt)
-        out |= b["encoder"].step({"rpm": out["rpm"], "t": t}, dt)
-        out |= b["spool"].step({"rpm": out["rpm"], "fiber_diameter": y["fiber_diameter"]}, dt)
-        out |= b["fans"].step({"fan_pwm": out["fan_pwm"]}, dt)
-        out |= b["filament"].step({"hot_end_temperature": out["hot_end_temperature"], "fan_level": out["fan_level"]}, dt)
-        out |= b["spinline"].step({"flow_rate": out["flow_rate"], "take_up_speed": out["take_up_speed"],
-                                   "hot_end_temperature": out["hot_end_temperature"], "fan_level": out["fan_level"],
-                                   "filament_temperature": out["filament_temperature"]}, dt)
-        out |= b["camera"].step({"fiber_diameter": out["fiber_diameter"], "t": t}, dt)
-        return out
+            fault.apply(self.blocks, t)
+        s = self.graph.step({"t": t, **self.inputs}, self.dt)
+        return {"t": t, "heater_pwm": s["heater_pwm"], "target_rpm": s["target_rpm"], "motor_pwm": s["motor_pwm"], **s}
 
     def _log_inputs(self):
-        tl, ml = self.temperature_loop, self.motor_loop
-        gains = {}
-        if self.machine == "mit":
-            gains = {"temperature_kp": tl.kp, "temperature_ki": tl.ki, "temperature_kd": tl.kd,
-                     "motor_kp": ml.kp, "motor_ki": ml.ki, "motor_kd": ml.kd}
         m = self.modes
         return {"temperature_setpoint": self.setpoints["temperature"], "rpm_setpoint": self.setpoints["rpm"],
                 "diameter_setpoint": self.setpoints["diameter"], "heater_mode": m["heater_mode"], "heater_pwm_open": m["heater_pwm"],
-                "motor_mode": m["motor_mode"], "motor_pwm_open": m["motor_pwm"], "label": self.label, **gains}
+                "motor_mode": m["motor_mode"], "motor_pwm_open": m["motor_pwm"], "label": self.label,
+                **self.controller.logged_gains()}
 
     def iter_rows(self):
         """Yield one logged row every log_every steps; stop when the health hold trips (self.fail_t)."""
         T0 = self.blocks["heater"].params["T_amb"] if self.initial_temperature is None else float(self.initial_temperature)
-        y = {"measured_temperature": T0, "measured_rpm": 0.0, "measured_diameter": 0.0, "fiber_diameter": 0.0}
+        self.graph.set_feedback(measured_temperature=T0, measured_rpm=0.0, measured_diameter=0.0, fiber_diameter=0.0)
         self.fail_t, fail_streak = None, 0
         t = 0.0
         for k in range(int(round(self.t_end / self.dt))):
-            y = self._step(t, y)
+            y = self._step(t)
             margins = self.health_index.margins(y)
             hi = min(margins.values())
             if t > self.warmup:

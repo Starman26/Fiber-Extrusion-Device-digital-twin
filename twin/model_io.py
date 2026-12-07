@@ -2,7 +2,7 @@
 import importlib
 import os
 
-from twin.expressions import from_python, normalize_source, to_python
+from digital_twin_modeler.expressions import from_python, normalize_source, to_python
 
 DEFINITION_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model_definition.py")
 

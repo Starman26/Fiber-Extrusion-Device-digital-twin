@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fred-twin"
+dynamic = ["version"]
+description = "Digital twin of the FrED fiber extrusion device, built on digital-twin-modeler; the FrED template of dtm new"
+readme = {text = """# fred-twin
+
+Digital twin of the FrED fiber extrusion device (NERVE, Tecnologico de Monterrey), built on
+[digital-twin-modeler](https://pypi.org/project/digital-twin-modeler/). Installing it registers the
+`fred` template of `dtm new`, the machine contract of the FrED 3.0 recorder and the twin graph
+(heater, extruder, spooler, fan, fiber, camera, controllers), its observers and faults.
+
+```powershell
+pip install fred-twin
+dtm new my-twin --template fred
+dtm shadow --replay examples/sessions/mit_ig_20261022.csv
+```
+
+Source, data and documentation: https://github.com/Starman26/Fiber-Extrusion-Device-digital-twin
+""", content-type = "text/markdown"}
+requires-python = ">=3.10"
+license = "MIT"
+keywords = ["digital-twin", "fiber-extrusion", "FrED"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+]
+
+dependencies = ["digital-twin-modeler>=0.2", "numpy", "pandas"]
+
+[project.urls]
+Homepage = "https://github.com/Starman26/Fiber-Extrusion-Device-digital-twin"
+
+[project.entry-points."digital_twin_modeler.templates"]
+fred = "twin.scaffold:TEMPLATE"
+
+[tool.setuptools]
+packages = ["twin", "twin.charts", "twin.components", "twin.control", "twin.datasets", "twin.faults", "twin.health", "twin.observers", "twin.physics", "twin.pipeline"]
+
+[tool.setuptools.package-dir]
+twin = "."
+
+[tool.setuptools.dynamic]
+version = {attr = "twin.__version__"}
+
+[tool.setuptools.package-data]
+twin = ["contract.json", "versions.json", "template/*", "template/**/*"]

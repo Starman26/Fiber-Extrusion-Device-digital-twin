@@ -1,5 +1,5 @@
 """Physical components of the FrED. Each one is a Block with step(u, dt) -> y."""
-from twin.components.base import Block
+from digital_twin_modeler import Block
 from twin.components.feed_stepper import FeedStepper
 from twin.components.nozzle import Nozzle
 from twin.components.heater import Heater

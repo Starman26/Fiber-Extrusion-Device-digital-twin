@@ -1,8 +1,9 @@
 """Shadow twin that follows the real FrED row by row (recorded or live sessions).
 
-ShadowTwin runs two FrEDTwin copies on the run inputs of each device row (data_retrieval.py columns):
+ShadowTwin runs two FrEDTwin copies on the run inputs of each device row (columns named in twin/contract.json):
   free    inputs only; real - free is the residual
-  synced  plus a DiameterObserver on the spinline
+  synced  plus the observers of twin/graph.py: the real thermistor, encoder and diameter correct the heater (T, K2),
+          the motor (rpm, K) and the spinline (d, k_sync); followed actuators run on the real duty
 
 Numeric inputs apply after holding for debounce_s, loop modes at once. Twin time is the device clock (row t_s).
 
@@ -10,48 +11,27 @@ Numeric inputs apply after holding for debounce_s, loop modes at once. Twin time
     for row in rows:
         out = shadow.advance(row)
 """
-import math
-
+from twin.contract import CONTRACT, num
+from twin.faults.catalog import TwinFaults
+from twin.graph import OBSERVERS
+from twin.observers import DiameterObserver
 from twin.pipeline.twin import FrEDTwin
 
-GAINS = ("temperature_kp", "temperature_ki", "temperature_kd", "motor_kp", "motor_ki", "motor_kd")
-NUMERIC = ("temperature_setpoint", "rpm_setpoint", "diameter_setpoint", "feed_rpm", "fan_pwm", "heater_pwm", "motor_pwm") + GAINS
-FIRST_COLUMN = {"temperature_setpoint": ("target_temperature_C", "temperature_setpoint"),
-                "rpm_setpoint": ("motor_setpoint_rpm", "rpm_setpoint"),
-                "diameter_setpoint": ("target_diameter_mm", "diameter_setpoint"),
-                "feed_rpm": ("extrusion_motor_rpm", "feed_rpm"), "fan_pwm": ("fan_duty_pct", "fan_duty")}
-
+# Column names come from twin/contract.json (twin/contract.py); these names are kept for the code that reads them.
+GAINS = CONTRACT.gains
+NUMERIC = CONTRACT.numeric
+FIRST_COLUMN = {key: columns for key, columns in CONTRACT.inputs.items()}
 # twin signal -> device column name; advance() adds _twin / _sync
-OUT = {"measured_temperature": "temperature_filtered_C", "measured_rpm": "spooler_rpm", "heater_pwm": "heater_duty_pct",
-       "motor_pwm": "spooler_duty_pct", "fiber_diameter": "fiber_diameter_mm", "flow_rate": "flow_rate_mm3_s",
-       "take_up_speed": "take_up_speed_mm_s"}
-
-
-def num(row, *names):
-    for n in names:
-        v = row.get(n)
-        if v is None or v == "":
-            continue
-        try:
-            v = float(v)
-        except (TypeError, ValueError):
-            continue
-        if not math.isnan(v):
-            return v
-    return None
+OUT = {signal: column for signal, column in CONTRACT.outputs.items()}
 
 
 def row_inputs(row):
-    """Run inputs held by the GUI at this row (same rules as compare_json.derive)."""
-    h_mode = "closed" if num(row, "device_started") else ("open" if num(row, "heater_open_loop_enabled") else "off")
-    m_mode = "closed" if num(row, "dc_motor_close_loop_enabled") else ("open" if num(row, "dc_motor_open_loop_enabled") else "off")
-    want = {"heater_mode": h_mode, "motor_mode": m_mode}
-    if h_mode == "open":
-        v = num(row, "heater_open_loop_pwm_pct", "heater_duty_pct")
-        want["heater_pwm"] = 0.0 if v is None else v
-    if m_mode == "open":
-        v = num(row, "dc_motor_open_loop_pwm_pct")
-        want["motor_pwm"] = 0.0 if v is None else v
+    """Run inputs held by the GUI at this row (same rules as compare_json.derive): twin/contract.json."""
+    want = {name: CONTRACT.mode(row, name) for name in CONTRACT.modes}
+    for key, cols in CONTRACT.open_loop.items():
+        if want.get(key.replace("_pwm", "_mode")) == "open":
+            v = num(row, *cols)
+            want[key] = 0.0 if v is None else v
     for key, cols in FIRST_COLUMN.items():
         v = num(row, *cols)
         if v is not None:
@@ -91,50 +71,6 @@ class InputTracker:
         return out
 
 
-class DiameterObserver:
-    """Pulls a twin's spinline towards the measured diameter.
-
-    With fiber on both sides (measured >= min_ig, twin d >= min_twin):
-        e = d_measured - d_twin
-        d_twin += dt / tau_fast * e
-        k_sync += dt / tau_slow * k_sync * e / d_twin    clamped to [k_min, k_max]
-    k_sync learns only settle_s after the last input change and after fiber appears, and not while hold is set.
-    """
-
-    def __init__(self, tau_fast=3.0, tau_slow=120.0, k_min=0.5, k_max=2.0, min_ig=0.1, min_twin=0.05, settle_s=120.0):
-        self.tau_fast, self.tau_slow, self.k_min, self.k_max = tau_fast, tau_slow, k_min, k_max
-        self.min_ig, self.min_twin, self.settle_s = min_ig, min_twin, settle_s
-        self.innovation = float("nan")
-        self.t_change = None        # last run-input change
-        self.t_fiber = None         # start of fiber on both sides
-        self.learning = False
-        self.hold = False           # freeze k_sync during faults
-
-    def changed(self, t):
-        self.t_change = t
-
-    def update(self, twin, measured, dt, t=None):
-        spinline = twin.blocks["spinline"]
-        d = spinline.state["d"]
-        self.innovation = float("nan")
-        self.learning = False
-        if measured is None or measured < self.min_ig or d < self.min_twin:
-            self.t_fiber = None
-            return
-        if self.t_fiber is None:
-            self.t_fiber = t
-        e = measured - d
-        self.innovation = e
-        spinline.state["d"] = d + min(dt / self.tau_fast, 1.0) * e
-        settled = t is None or ((self.t_change is None or t - self.t_change >= self.settle_s)
-                                and t - self.t_fiber >= self.settle_s)
-        if settled and not self.hold:
-            self.learning = True
-            k = spinline.params["k_sync"]
-            k += min(dt / self.tau_slow, 1.0) * k * e / max(d, self.min_twin)
-            spinline.params["k_sync"] = min(max(k, self.k_min), self.k_max)
-
-
 class _Runner:
     """FrEDTwin advanced on demand by pulling rows from iter_rows()."""
 
@@ -152,21 +88,33 @@ class _Runner:
         return self.last
 
 
-# Session CSV column "phase" (fred-device-mod/twin_control.py). Diameter is predicted and synced only in extrusion_ok.
-PHASE_OK = "extrusion_ok"
+# Session CSV column "phase" (apps/fred3/python/twin/control.py, fred-device-mod/twin_control.py). Diameter is predicted and synced only in extrusion_ok.
+PHASE_OK = CONTRACT.phase_ok
 
-# Column "fault_twin" names the catalog fault to apply to both twins.
-from twin.faults.catalog import TwinFaults
+# real sensor columns by the twin signal they measure (fiber_diameter: ShadowTwin.measured_column)
+MEASURED = CONTRACT.measured
+# real duty columns the synced twin follows; each observer says which actuator it needs on the real duty (Observer.needs)
+FOLLOW = CONTRACT.follow
+# Followed by default, per machine (twin/contract.json "machines"). MIT: heater only; with the real spooler duty the
+# motor model drops out in its dead zone (u_min 15 %, identified from rest) while the real motor keeps turning
+# (run 2026-11-11: rpm RMSE 8.9 vs 4.7 free). v3, fred3: none (the stock ESP32 STATUS duty is not valid in closed loop).
+DEFAULT_FOLLOW = {machine: CONTRACT.default_follow(machine) for machine in CONTRACT.machines}
+INNOVATION = CONTRACT.innovation
 
 
 class ShadowTwin:
     """Free and synced twins following device rows.
 
     measured_column: diameter the observer syncs to (camera, diameter_mm). extra_column (IG-028): residual_extra_mm only.
+    observers: names from twin.graph.OBSERVERS active on the synced twin. observer: the diameter one, if customized.
+    follow: actuators of the synced plant that run on the measured duty (FOLLOW columns) instead of the twin's own
+    loop output; a parameter (K2, K) learns only while the actuator its observer needs (Observer.needs) is followed,
+    otherwise the observer corrects the state alone. True: all, False: none, or names from FOLLOW. Default: DEFAULT_FOLLOW of the machine.
     """
 
-    def __init__(self, machine="mit", seed=1, t_end=6 * 3600.0, debounce_s=2.0, measured_column="diameter_mm",
-                 ig_lag_s=0.0, observer=None, model=None, physics="model", extra_column="ig_mm_mean_window"):
+    def __init__(self, machine="mit", seed=1, t_end=6 * 3600.0, debounce_s=2.0, measured_column=CONTRACT.diameter_column(),
+                 ig_lag_s=0.0, observer=None, model=None, physics="model", extra_column=CONTRACT.diameter_column("ig"),
+                 observers=OBSERVERS, follow=None):
         self.kwargs = {"machine": machine, "seed": seed, "t_end": t_end, "fail_hold": float("inf"), "model": model,
                        "physics": physics}
         self.inputs = InputTracker(debounce_s)
@@ -174,6 +122,10 @@ class ShadowTwin:
         self.extra_column = extra_column if extra_column != measured_column else None
         self.phase_prev = None
         self.observer = observer or DiameterObserver()
+        self.observers = tuple(observers)
+        self.follow = (DEFAULT_FOLLOW.get(machine, ()) if follow is None else tuple(FOLLOW) if follow is True
+                       else () if follow is False else tuple(follow))
+        self.fault_prev = False
         self.free = self.synced = None
         self.t0 = None
         self.t_prev = None
@@ -181,25 +133,32 @@ class ShadowTwin:
         self._lagged = []   # (t, measured) delayed by ig_lag_s
 
     def _start(self, row, t):
-        T0 = num(row, "temperature_filtered_C", "measured_temperature")
+        T0 = num(row, *CONTRACT.initial_temperature)
         T0 = T0 if T0 is not None and T0 > 5.0 else None
         self.free = _Runner(FrEDTwin(initial_temperature=T0, **self.kwargs))
-        self.synced = _Runner(FrEDTwin(initial_temperature=T0, **self.kwargs))
+        self.synced = _Runner(FrEDTwin(initial_temperature=T0, observers=self.observers, **self.kwargs))
+        if "diameter" in self.observers:
+            self.synced.twin.graph.set_observer("diameter", self.observer)
         self.faults = TwinFaults([self.free.twin, self.synced.twin])
         self.t0 = t
+
+    def _changed(self, t):
+        for observer in self.synced.twin.graph.observers.values():
+            observer.changed(t)
+        self.observer.changed(t)
 
     def advance(self, row):
         """Apply row inputs, advance both twins to the row time, correct the synced one.
 
         Returns twin columns (_twin free, _sync synced), innovation_mm and k_sync."""
-        t_abs = num(row, "t_s")
+        t_abs = num(row, CONTRACT.time)
         if t_abs is None:
             return {}
         if self.free is None:
             self._start(row, t_abs)
         t = t_abs - self.t0
         changes = self.inputs.changes(t, row_inputs(row))
-        if changes.get("heater_mode") == "closed" and self.first_closed is None:
+        if changes.get("heater_mode") == "closed" and self.first_closed is None and self.kwargs["machine"] == "mit":
             self.first_closed = t_abs   # GUI windup: first PID sample spans the time since program start
             first_dt = t_abs if t_abs > 0.1 else None   # avoid dt = 0 in the first derivative
             for runner in (self.free, self.synced):
@@ -208,23 +167,30 @@ class ShadowTwin:
             for runner in (self.free, self.synced):
                 runner.twin.apply(changes)
             if any(k != "label" for k in changes):
-                self.observer.changed(t)
-        if "fault_twin" in row:
-            self.faults.set(str(row.get("fault_twin") or ""))
-        # freeze k_sync during any fault, re-settle after it ends
-        fault_now = bool(row.get("fault_twin") or row.get("fault"))
-        if self.observer.hold and not fault_now:
-            self.observer.changed(t)
+                self._changed(t)
+        if CONTRACT.fault_twin in row:
+            self.faults.set(str(row.get(CONTRACT.fault_twin) or ""))
+        # freeze the learned parameters during any fault, re-settle after it ends
+        fault_now = bool(row.get(CONTRACT.fault_twin) or row.get(CONTRACT.fault_column))
+        if self.fault_prev and not fault_now:
+            self._changed(t)
+        self.fault_prev = fault_now
+        graph = self.synced.twin.graph
+        followed = CONTRACT.followed(row, self.follow)
+        self.synced.twin.controller.follow = followed
         self.observer.hold = fault_now
+        for observer in graph.observers.values():
+            needs = getattr(observer, "needs", None)
+            observer.hold = fault_now or (needs is not None and followed.get(needs) is None)
         free_row = self.free.advance_to(t)
         synced_row = self.synced.advance_to(t)
         dt = 0.0 if self.t_prev is None else max(t - self.t_prev, 0.0)
         self.t_prev = t
         # no phase column: not gated
-        phase = str(row.get("phase") or "") if "phase" in row else None
+        phase = str(row.get(CONTRACT.phase_column) or "") if CONTRACT.phase_column in row else None
         fiber_ok = phase is None or phase == PHASE_OK
         if phase is not None and fiber_ok and self.phase_prev != PHASE_OK:
-            self.observer.changed(t)    # re-settle from extrusion_ok
+            self._changed(t)    # re-settle from extrusion_ok
         self.phase_prev = phase
         measured = num(row, self.measured_column)
         if self.ig_lag_s > 0:   # sensor sees this fiber ig_lag_s later
@@ -232,7 +198,9 @@ class ShadowTwin:
             measured = None
             while self._lagged and self._lagged[0][0] <= t - self.ig_lag_s:
                 measured = self._lagged.pop(0)[1]
-        self.observer.update(self.synced.twin, measured if fiber_ok else None, dt, t)
+        measurements = CONTRACT.measurements(row)
+        measurements["fiber_diameter"] = measured if fiber_ok else None
+        graph.correct(measurements, dt, t)
         out = {}
         for src, name in OUT.items():
             if free_row is not None and src in free_row:
@@ -243,6 +211,12 @@ class ShadowTwin:
         out["k_sync"] = float(self.synced.twin.blocks["spinline"].params["k_sync"])
         out["innovation_mm"] = self.observer.innovation
         out["k_learning"] = int(self.observer.learning)
+        for name, observer in graph.observers.items():
+            if name in INNOVATION:
+                column = f"{name}_{observer.param}"
+                out[f"{column}_sync"] = float(graph.blocks[observer.block].params[observer.param])
+                out[INNOVATION[name]] = observer.innovation
+                out[f"{column}_learning"] = int(observer.learning)
         if measured is not None and measured >= self.observer.min_ig and "fiber_diameter_mm_twin" in out:
             out["residual_mm"] = measured - out["fiber_diameter_mm_twin"]
         extra = num(row, self.extra_column) if self.extra_column else None

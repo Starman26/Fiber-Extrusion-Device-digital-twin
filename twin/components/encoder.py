@@ -1,6 +1,6 @@
 import math
 
-from twin.components.base import Block
+from digital_twin_modeler import Block
 from twin.physics import sensors
 
 

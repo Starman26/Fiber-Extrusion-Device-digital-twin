@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "about": "How a FrED session (data_retrieval.py CSV, twin_link.py rows) maps onto the twin: which columns are the run inputs, the real measurements and the real duties, and under which names the twin writes its own columns next to them. twin/contract.py reads it; the machine side writes these columns.",
+  "time": "t_s",
+  "event": "event",
+  "label": "label",
+  "meta_machine": "twin_machine",
+  "modes": {
+    "heater_mode": {"closed": "device_started", "open": "heater_open_loop_enabled"},
+    "motor_mode": {"closed": "dc_motor_close_loop_enabled", "open": "dc_motor_open_loop_enabled"},
+    "diameter_mode": {"closed": "camera_feedback_enabled"}
+  },
+  "open_loop": {
+    "heater_pwm": ["heater_open_loop_pwm_pct", "heater_duty_pct"],
+    "motor_pwm": ["dc_motor_open_loop_pwm_pct"]
+  },
+  "inputs": {
+    "temperature_setpoint": ["target_temperature_C", "temperature_setpoint"],
+    "rpm_setpoint": ["motor_setpoint_rpm", "rpm_setpoint"],
+    "diameter_setpoint": ["target_diameter_mm", "diameter_setpoint"],
+    "feed_rpm": ["extrusion_motor_rpm", "feed_rpm"],
+    "fan_pwm": ["fan_duty_pct", "fan_duty"]
+  },
+  "gains": ["temperature_kp", "temperature_ki", "temperature_kd", "motor_kp", "motor_ki", "motor_kd",
+            "diameter_kp", "diameter_ki", "diameter_kd"],
+  "measured": {
+    "measured_temperature": ["temperature_filtered_C"],
+    "measured_rpm": ["spooler_rpm", "spooler_rpm_open_loop"]
+  },
+  "diameter": {"default": "camera", "camera": "diameter_mm", "ig": "ig_mm_mean_window"},
+  "initial_temperature": ["temperature_filtered_C", "measured_temperature"],
+  "follow": {"heater_pwm": "heater_duty_pct", "motor_pwm": "spooler_duty_pct"},
+  "outputs": {
+    "measured_temperature": "temperature_filtered_C",
+    "measured_rpm": "spooler_rpm",
+    "heater_pwm": "heater_duty_pct",
+    "motor_pwm": "spooler_duty_pct",
+    "fiber_diameter": "fiber_diameter_mm",
+    "flow_rate": "flow_rate_mm3_s",
+    "take_up_speed": "take_up_speed_mm_s"
+  },
+  "innovation": {"heater": "innovation_temperature_C", "motor": "innovation_rpm"},
+  "phase": {"column": "phase", "ok": "extrusion_ok", "broken": ["fiber_broke", "insufficient_material", "other"]},
+  "fault": {"column": "fault", "twin": "fault_twin", "id": "fault_id"},
+  "machines": {
+    "mit": {"follow": ["heater_pwm"], "note": "with the real spooler duty the motor model drops out in its dead zone while the real motor keeps turning"},
+    "v3": {"follow": [], "note": "the stock ESP32 STATUS duty is not valid in closed loop"},
+    "fred3": {"follow": [], "note": "same as v3; flash firmware/ (fred3-device-mod) to get closed-loop duties"}
+  },
+  "groups": {
+    "mode": ["device_started", "heater_open_loop_enabled", "dc_motor_open_loop_enabled", "dc_motor_close_loop_enabled",
+             "camera_feedback_enabled"],
+    "setpoints": ["target_temperature_C", "temperature_setpoint", "target_diameter_mm", "diameter_setpoint",
+                  "motor_setpoint_rpm", "rpm_setpoint", "extrusion_motor_rpm", "feed_rpm", "fan_duty_pct", "fan_duty",
+                  "heater_open_loop_pwm_pct", "dc_motor_open_loop_pwm_pct"],
+    "gains": ["temperature_kp", "temperature_ki", "temperature_kd", "motor_kp", "motor_ki", "motor_kd"],
+    "temperature": ["temperature_raw_C", "temperature_filtered_C", "temperature_raw", "measured_temperature",
+                    "temperature_setpoint_logged_C", "heater_duty_pct", "heater_duty", "temperature_loop_dt_s",
+                    "temperature_loop_time_s"],
+    "spooler": ["spooler_rpm", "spooler_rpm_open_loop", "spooler_setpoint_rpm", "spooler_duty_pct", "measured_rpm",
+                "motor_duty", "spooler_loop_dt_s", "spooler_loop_time_s"],
+    "diameter": ["diameter_mm", "diameter_px", "diameter_setpoint_logged_mm", "diameter_time_s", "measured_diameter",
+                 "diameter_coefficient_mm_per_px"],
+    "camera": ["cam_erode", "cam_dilate", "cam_gaussian", "cam_binary", "cam_canny_lower", "cam_canny_upper",
+               "cam_hough_threshold"],
+    "logged": ["extruder_rpm_logged", "fan_duty_logged_pct", "hw_time_s"],
+    "counters": ["n_temperature", "n_diameter", "n_spooler", "n_spooler_open_loop", "n_fan"]
+  }
+}

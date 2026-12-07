@@ -1,0 +1,9 @@
+{
+  "name": "{{name}}",
+  "graph": "twin.graph:build_graph",
+  "dashboards": "twin.charts:build_dashboards",
+  "runner": "twin.run:run",
+  "shadow": "twin.shadow:main",
+  "args": {"machine": "{{machine}}"},
+  "run": {"t_end": 300.0}
+}
