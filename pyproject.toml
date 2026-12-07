@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "digital-twin-modeler"
+dynamic = ["version"]
+description = "Blocks, twin graphs, observers and dashboards to build a digital twin and keep it on the real system, with the dtm command to start and inspect a project"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["digital-twin", "simulation", "observer", "dashboard"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering",
+]
+
+dependencies = ["numpy"]
+
+[project.urls]
+Homepage = "https://github.com/Starman26/Fiber-Extrusion-Device-digital-twin"
+Documentation = "https://github.com/Starman26/Fiber-Extrusion-Device-digital-twin/tree/main/docs"
+
+[project.optional-dependencies]
+fred = ["fred-twin"]
+
+[project.scripts]
+dtm = "digital_twin_modeler.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["digital_twin_modeler*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "digital_twin_modeler.__version__"}
+
+[tool.setuptools.package-data]
+digital_twin_modeler = ["templates/**/*", "studio_app/*", "py.typed"]

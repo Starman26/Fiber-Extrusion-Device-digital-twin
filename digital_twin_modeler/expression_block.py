@@ -1,8 +1,10 @@
 """A Block whose physics is defined by data: equations in MathJSON evaluated in order at every step."""
 from collections import deque
 
-from twin.components.base import Block
-from twin.expressions import evaluate, symbols, ExpressionError
+from digital_twin_modeler.block import Block, _copy
+from digital_twin_modeler.expressions import evaluate, symbols, ExpressionError
+
+__all__ = ["ExpressionBlock", "definition_params"]
 
 
 class ExpressionBlock(Block):
@@ -35,6 +37,13 @@ class ExpressionBlock(Block):
     def reset(self):
         super().reset()
         self.delays = {}
+
+    def snapshot(self):
+        return {**super().snapshot(), "delays": _copy(self.delays)}
+
+    def restore(self, snapshot):
+        super().restore(snapshot)
+        self.delays = _copy(snapshot["delays"])
 
     def validate(self):
         known = set(self.INPUTS) | set(self.params) | set(self.health) | set(self.state) | {"dt"}

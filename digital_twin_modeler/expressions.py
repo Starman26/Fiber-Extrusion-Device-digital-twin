@@ -2,6 +2,8 @@
 import ast
 import math
 
+__all__ = ["ExpressionError", "evaluate", "from_python", "normalize_source", "symbols", "to_python"]
+
 CONSTANTS = {"Pi": math.pi, "ExponentialE": math.e, "True": 1.0, "False": 0.0}
 
 

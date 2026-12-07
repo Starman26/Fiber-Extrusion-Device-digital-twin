@@ -1,0 +1,10 @@
+{
+  "name": "{{name}}",
+  "graph": "twin.graph:build_graph",
+  "dashboards": "twin.charts:build_dashboards",
+  "run": {
+    "dt": 0.1,
+    "t_end": 300.0,
+    "inputs": {"setpoint": 60.0}
+  }
+}

@@ -1,10 +1,10 @@
 import pytest
 
 from twin import FrEDTwin
-from twin.expressions import evaluate, symbols, ExpressionError
-from twin.components.expression_block import ExpressionBlock
+from digital_twin_modeler.expressions import evaluate, symbols, ExpressionError
+from digital_twin_modeler import ExpressionBlock
 from twin.model_io import load_model, save_model
-from twin.expressions import from_python, normalize_source, to_python
+from digital_twin_modeler.expressions import from_python, normalize_source, to_python
 
 
 def test_evaluate_basic_mathjson():

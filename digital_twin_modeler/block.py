@@ -1,4 +1,10 @@
-"""Block: the common interface of every component. Signals in, signals out; params, health and state inside."""
+"""Block: the common interface of every node of a twin graph. Signals in, signals out; params, health and state inside."""
+
+__all__ = ["Block"]
+
+
+def _copy(values: dict) -> dict:
+    return {k: (v.copy() if hasattr(v, "copy") else v) for k, v in values.items()}
 
 
 class Block:
@@ -30,3 +36,10 @@ class Block:
 
     def reset(self) -> None:
         self.state = self.initial_state()
+
+    def snapshot(self) -> dict:
+        """Copy of everything step() mutates; restore() puts it back."""
+        return {"state": _copy(self.state)}
+
+    def restore(self, snapshot: dict) -> None:
+        self.state = _copy(snapshot["state"])

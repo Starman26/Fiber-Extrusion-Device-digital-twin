@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dtm studio</title>
+<style>
+  /* Same look as the Modelation view of the app (apps/scripts/twin_map_template.html). */
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; font: 12px "Segoe UI", system-ui, sans-serif; color: #1a1a1a; background: #fafafa; }
+  header { display: flex; gap: 14px; align-items: center; padding: 6px 12px; min-height: 35px; background: #efeff1; border-bottom: 1px solid #a8a8af; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; }
+  header .folder { flex: 1; color: #647089; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button, input { font: inherit; padding: 0 8px; height: 22px; border: 1px solid #c4c4c9; border-radius: 2px; background: #fff; color: #1a1a1a; }
+  button { cursor: pointer; }
+  button:hover { border-color: #8a8a92; }
+  button.primary, .tabs button.on { background: #4a4a50; border-color: #4a4a50; color: #fff; }
+  button:disabled { opacity: .55; }
+  button:focus-visible, input:focus-visible, .node:focus-visible { outline: 2px solid #4d6879; outline-offset: 1px; }
+  main { padding: 14px 36px 36px; display: grid; gap: 14px; }
+  section.card { background: #fff; border: 1px solid #c4c4c9; border-radius: 2px; min-width: 0; overflow: hidden; }
+  section.card > h2 { margin: 0; padding: 5px 8px; font-size: 12px; background: #efeff1; border-bottom: 1px solid #e4e4e7; }
+  section.card > :not(h2) { margin: 10px 12px; }
+  section.card > :empty { margin: 0; }
+  .error { background: #f2ded3; color: #1a1a1a; border-radius: 2px; padding: 8px; white-space: pre-wrap; }
+  .muted { color: #647089; }
+  .graph-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; }
+  @media (max-width: 900px) { .graph-wrap { grid-template-columns: 1fr; } }
+  .graph-scroll { overflow-x: auto; }
+  svg text { font-family: "Segoe UI", system-ui, sans-serif; fill: #1a1a1a; }
+  .node { cursor: pointer; outline: none; }
+  .node .frame { fill: #fff; stroke: #c4c4c9; stroke-width: 1; }
+  .node .head { fill: #efeff1; }
+  .node .rule { stroke: #a8a8af; stroke-width: 1; }
+  .node:hover .frame { stroke: #8a8a92; }
+  .node.input .head { fill: #e3e4ce; }
+  .node.selected .head { fill: #4d6879; }
+  .node.selected .frame { stroke: #4d6879; }
+  .node.selected .name { fill: #fff; }
+  .node .name { font-size: 12px; }
+  .node .type { fill: #647089; font-size: 11px; }
+  .edge { fill: none; stroke: #7b8597; stroke-width: 1; opacity: .45; }
+  .edge.late { stroke-dasharray: 5 4; }
+  .edge.off { opacity: .06; }
+  .edge.up { stroke: #4d6879; stroke-width: 1.8; opacity: .95; }
+  .edge.down { stroke: #e0b39c; stroke-width: 2.2; opacity: .95; }
+  .pill rect { fill: #4a4a50; }
+  .pill text { fill: #fff; font-size: 10px; }
+  .detail h3 { margin: 0 0 2px; font-size: 14px; }
+  .detail h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; color: #647089; }
+  .detail dl { margin: 0; display: grid; grid-template-columns: auto 1fr; }
+  .detail dt, .detail dd { margin: 0; padding: 2px 10px 2px 0; border-top: 1px solid #e6e9ef; overflow-wrap: anywhere; }
+  .detail dd { color: #647089; padding-right: 0; }
+  .legend-row { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; color: #566074; margin-top: 6px; }
+  .legend-row i { display: inline-block; width: 22px; border-top: 2px solid; vertical-align: middle; margin-right: 4px; }
+  .legend-row i.late { border-top-style: dashed; }
+  .run-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+  .run-form label { display: grid; gap: 3px; font-size: 11px; color: #647089; }
+  .run-form input { width: 120px; cursor: text !important; }
+  .status { color: #647089; min-height: 16px; }
+  .progress { height: 3px; margin-top: 6px; background: #ececee; border-radius: 2px; overflow: hidden; }
+  .progress i { display: block; width: 30%; height: 100%; background: #4d6879; animation: slide 1.2s linear infinite; }
+  @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+  #charts-card { scroll-margin-top: 44px; }
+  #charts-card.fresh > h2 { animation: fresh 1.6s ease-out; }
+  @keyframes fresh { from { background: #c9d2d1; } to { background: #efeff1; } }
+  @media (prefers-reduced-motion: reduce) { .progress i, #charts-card.fresh > h2 { animation: none; } }
+  .tabs { display: flex; flex-wrap: wrap; }
+  .tabs .gap { width: 14px; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .chart { padding: 10px 12px 6px; background: #fff; min-width: 0; }
+  .chart h3 { margin: 0 0 4px; font-size: 13px; }
+  .chart .unit { color: #6b6b70; }
+  .chart svg { width: 100%; height: auto; display: block; }
+  .chart .tick { font-size: 10px; fill: #6b6b70; }
+  .chart .gridline { stroke: #ececee; stroke-width: 1; }
+  .chart .cursor { stroke: #1a1a1a; stroke-width: 1; stroke-dasharray: 3 3; }
+  .keys { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: #6b6b70; margin-top: 4px; }
+  .keys span.key { display: inline-flex; align-items: center; gap: 5px; }
+  .keys i { width: 14px; height: 0; border-top: 2px solid; display: inline-block; }
+  .keys i.dashed { border-top-style: dashed; }
+  .keys i.points { width: 6px; height: 6px; border: 0; border-radius: 50%; }
+  .keys b { color: #1a1a1a; font-variant-numeric: tabular-nums; }
+  .section-title { grid-column: 1 / -1; margin: 0; padding: 6px 10px; background: #4a4a50; color: #fff; border-radius: 2px; }
+  h1, h2, h3, h4, b, strong, th { font-weight: 400 !important; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { border-radius: 3px; background: #c4c4c9; }
+  ::-webkit-scrollbar-thumb:hover { background: #9a9aa0; }
+  @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; } }
+  *, *::before, *::after {
+    cursor: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%2724%27%20height%3D%2724%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M12%202.5v6.5M12%2015v6.5M2.5%2012h6.5M15%2012h6.5%27%20stroke%3D%27white%27%20stroke-width%3D%273.6%27/%3E%3Cpath%20d%3D%27M12%202.5v6.5M12%2015v6.5M2.5%2012h6.5M15%2012h6.5%27%20stroke%3D%27black%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 12 12, crosshair !important;
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">dtm studio</h1>
+  <span class="folder" id="folder"></span>
+  <button id="reload" title="Load the project files again">Reload</button>
+</header>
+<main>
+  <section class="card">
+    <h2>Graph</h2>
+    <div id="graph-error"></div>
+    <div class="graph-wrap">
+      <div>
+        <div class="graph-scroll"><svg id="graph" role="img" aria-label="Twin graph"></svg></div>
+        <div class="legend-row">
+          <span><i style="color:#7b8597"></i>signal</span>
+          <span><i class="late" style="color:#7b8597"></i>read one step late (feedback)</span>
+          <span><i style="color:#4d6879"></i>into the selected node</span>
+          <span><i style="color:#e0b39c"></i>out of it</span>
+          <span id="graph-summary"></span>
+        </div>
+      </div>
+      <aside class="detail" id="detail"><span class="muted">Click a node to see its signals and parameters.</span></aside>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Run</h2>
+    <form class="run-form" id="run-form"></form>
+    <div class="status" id="status"></div>
+  </section>
+  <section class="card" id="charts-card">
+    <h2>Charts</h2>
+    <div id="charts-error"></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="charts" id="charts"><span class="muted">Run the twin to draw the charts declared in the project.</span></div>
+  </section>
+</main>
+<script type="module">
+import { buildPanels, inView } from './chartSpec.js'
+
+const $ = (id) => document.getElementById(id)
+const SVG = 'http://www.w3.org/2000/svg'
+const el = (tag, attrs = {}, text) => {
+  const node = document.createElementNS(SVG, tag)
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+  if (text !== undefined) node.textContent = text
+  return node
+}
+const html = (tag, attrs = {}, text) => {
+  const node = document.createElement(tag)
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+  if (text !== undefined) node.textContent = text
+  return node
+}
+const fmt = (v) => (Number.isFinite(v) ? (Math.abs(v) >= 1000 || (Math.abs(v) < 0.01 && v !== 0) ? v.toPrecision(3) : String(+v.toFixed(3))) : '–')
+
+const state = { project: null, selected: null, run: null, previous: null, runs: 0, board: null, view: null }
+
+// ---- graph ------------------------------------------------------------------------------------------------------
+const NODE = { w: 150, h: 46, head: 24, dx: 235, dy: 74 }
+
+function layout(graph) {
+  const nodes = [{ name: 'inputs', type: 'external', inputs: [], outputs: graph.inputs, input: true }, ...graph.nodes]
+  const layer = { inputs: 0 }
+  for (const node of graph.nodes) {
+    const before = graph.edges.filter((e) => e.to === node.name && !e.late).map((e) => (e.from === 'input' ? 'inputs' : e.from))
+    layer[node.name] = 1 + Math.max(0, ...before.map((name) => layer[name] ?? 0))
+  }
+  const columns = {}
+  for (const node of nodes) (columns[layer[node.name]] ||= []).push(node)
+  const tallest = Math.max(...Object.values(columns).map((c) => c.length))
+  const at = {}
+  for (const [col, list] of Object.entries(columns)) {
+    list.forEach((node, row) => {
+      at[node.name] = { x: 20 + col * NODE.dx, y: 34 + (row + (tallest - list.length) / 2) * NODE.dy }
+    })
+  }
+  const pairs = new Map()
+  for (const e of graph.edges) {
+    const from = e.from === 'input' ? 'inputs' : e.from
+    const key = `${from}>${e.to}>${e.late}`
+    if (!pairs.has(key)) pairs.set(key, { from, to: e.to, late: e.late, signals: [] })
+    pairs.get(key).signals.push(e.signal)
+  }
+  const width = 40 + (Math.max(...Object.keys(columns).map(Number)) + 1) * NODE.dx - (NODE.dx - NODE.w)
+  const height = 34 + tallest * NODE.dy + 40
+  return { nodes, at, edges: [...pairs.values()], width, height }
+}
+
+function edgePath(a, b, late) {
+  if (late) {
+    const x1 = a.x + NODE.w / 2, y1 = a.y + NODE.h, x2 = b.x + NODE.w / 2, y2 = b.y + NODE.h
+    const dip = Math.max(y1, y2) + 34 + Math.abs(x1 - x2) * 0.06
+    return `M${x1},${y1} C${x1},${dip} ${x2},${dip} ${x2},${y2}`
+  }
+  const x1 = a.x + NODE.w, y1 = a.y + NODE.h / 2, x2 = b.x, y2 = b.y + NODE.h / 2
+  const bend = Math.max(30, (x2 - x1) / 2)
+  return `M${x1},${y1} C${x1 + bend},${y1} ${x2 - bend},${y2} ${x2},${y2}`
+}
+
+function drawGraph() {
+  const svg = $('graph')
+  svg.replaceChildren()
+  const graph = state.project?.graph
+  $('graph-error').replaceChildren()
+  if (state.project?.graph_error) $('graph-error').append(html('div', { class: 'error' }, state.project.graph_error))
+  for (const warning of (state.project?.warnings || [])) $('graph-error').append(html('div', { class: 'muted' }, `twin.json: ${warning}`))
+  if (!graph) { svg.setAttribute('height', 0); return }
+  const { nodes, at, edges, width, height } = layout(graph)
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
+  svg.style.width = '100%'
+  svg.style.minWidth = `${Math.min(width, 700)}px`
+  svg.style.maxWidth = `${width}px`
+  svg.removeAttribute('height')
+  for (const edge of edges) {
+    const path = el('path', { d: edgePath(at[edge.from], at[edge.to], edge.late), class: `edge${edge.late ? ' late' : ''}` })
+    if (state.selected) path.classList.add(edge.to === state.selected ? 'up' : edge.from === state.selected ? 'down' : 'off')
+    path.append(el('title', {}, `${edge.from} → ${edge.to}: ${edge.signals.join(', ')}`))
+    svg.append(path)
+  }
+  for (const node of nodes) {
+    const { x, y } = at[node.name]
+    const g = el('g', { class: `node${node.input ? ' input' : ''}${state.selected === node.name ? ' selected' : ''}`, tabindex: 0, role: 'button', 'aria-label': `node ${node.name}` })
+    g.append(el('rect', { x, y, width: NODE.w, height: NODE.h, rx: 2, class: 'frame' }))
+    g.append(el('rect', { x: x + 0.5, y: y + 0.5, width: NODE.w - 1, height: NODE.head - 0.5, rx: 1.5, class: 'head' }))
+    g.append(el('line', { x1: x, x2: x + NODE.w, y1: y + NODE.head, y2: y + NODE.head, class: 'rule' }))
+    g.append(el('text', { x: x + 10, y: y + 16, class: 'name' }, node.name))
+    g.append(el('text', { x: x + 10, y: y + 39, class: 'type' }, node.type))
+    const pick = () => { state.selected = state.selected === node.name ? null : node.name; drawGraph(); drawDetail() }
+    g.addEventListener('click', pick)
+    g.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick() } })
+    svg.append(g)
+    const observers = graph.observers.filter((o) => o.node === node.name)
+    if (observers.length) {
+      const label = observers.length === 1 ? 'observer' : `${observers.length} observers`
+      const pill = el('g', { class: 'pill' })
+      pill.append(el('rect', { x: x + NODE.w - 66, y: y - 9, width: 62, height: 16, rx: 2 }))
+      pill.append(el('text', { x: x + NODE.w - 35, y: y + 2.5, 'text-anchor': 'middle' }, label))
+      pill.append(el('title', {}, observers.map((o) => `${o.name} (${o.type}) from ${o.output}${o.corrects ? `: corrects ${o.corrects}, learns ${o.learns}` : ''}${o.needs ? `, needs ${o.needs}` : ''}${o.declared ? ' (twin.json)' : ''}`).join('\n')))
+      svg.append(pill)
+    }
+  }
+  $('graph-summary').textContent = `${graph.nodes.length} nodes · ${graph.feedback.length} feedback signals · ${graph.observers.length} observers`
+}
+
+function drawDetail() {
+  const box = $('detail')
+  box.replaceChildren()
+  const graph = state.project?.graph
+  if (!graph || !state.selected) { box.append(html('span', { class: 'muted' }, 'Click a node to see its signals and parameters.')); return }
+  const node = state.selected === 'inputs'
+    ? { name: 'inputs', type: 'signals given to step()', inputs: [], outputs: graph.inputs, params: {}, state: {} }
+    : graph.nodes.find((n) => n.name === state.selected)
+  if (!node) return
+  box.append(html('h3', {}, node.name), html('span', { class: 'muted' }, node.type))
+  const list = (title, entries) => {
+    if (!entries.length) return
+    box.append(html('h4', {}, title))
+    const dl = html('dl')
+    for (const [k, v] of entries) dl.append(html('dt', {}, k), html('dd', {}, v))
+    box.append(dl)
+  }
+  const producer = (signal) => {
+    const edge = graph.edges.find((e) => e.to === node.name && e.signal === signal)
+    return edge ? `${edge.from}${edge.late ? ' (previous step)' : ''}` : ''
+  }
+  const readers = (signal) => graph.edges.filter((e) => e.from === (node.name === 'inputs' ? 'input' : node.name) && e.signal === signal).map((e) => e.to).join(', ') || '–'
+  list('Reads', node.inputs.map((s) => [s, `from ${producer(s)}`]))
+  list('Produces', node.outputs.map((s) => [s, `to ${readers(s)}`]))
+  list('Parameters', Object.entries(node.params || {}).map(([k, v]) => [k, typeof v === 'number' ? fmt(v) : v]))
+  list('Initial state', Object.entries(node.state || {}).map(([k, v]) => [k, typeof v === 'number' ? fmt(v) : v]))
+  list('Observers', graph.observers.filter((o) => o.node === node.name || o.block === node.name)
+    .map((o) => [o.name, `${o.type} from ${o.output}${o.corrects ? `: corrects ${o.corrects}, learns ${o.learns}` : ''}${o.needs ? `, needs ${o.needs}` : ''}${o.declared ? ' (twin.json)' : ''}`]))
+}
+
+// ---- run --------------------------------------------------------------------------------------------------------
+function drawForm() {
+  const form = $('run-form')
+  form.replaceChildren()
+  const config = state.project?.config
+  if (!config) return
+  const run = config.run || {}
+  const fields = config.runner ? Object.entries(run) : [...Object.entries(run.inputs || {}), ['t_end', run.t_end ?? 60], ['dt', run.dt ?? 0.1]]
+  for (const [name, value] of fields) {
+    if (typeof value === 'object' && value !== null) continue
+    const label = html('label', {}, name)
+    label.append(html('input', { name, value: String(value), 'data-kind': typeof value, autocomplete: 'off' }))
+    form.append(label)
+  }
+  form.append(html('button', { class: 'primary', type: 'submit', id: 'run-button' }, 'Run'))
+}
+
+async function runTwin(event) {
+  event.preventDefault()
+  const config = state.project.config
+  const set = {}
+  for (const input of $('run-form').querySelectorAll('input')) {
+    const text = input.value.trim()
+    if (text === '') continue
+    set[input.name] = input.dataset.kind === 'number' && Number.isFinite(Number(text)) ? Number(text) : text
+  }
+  let body = { set }
+  if (!config.runner) {
+    const { t_end, dt, ...inputs } = set
+    body = { set: inputs, t_end, dt }
+  }
+  const button = $('run-button')
+  button.disabled = true
+  button.textContent = 'Running…'
+  const started = performance.now()
+  const simulated = Number(set.t_end)
+  const waiting = () => {
+    const bar = html('div', { class: 'progress' })
+    bar.append(html('i'))
+    $('status').replaceChildren(`Simulating ${Number.isFinite(simulated) ? `${fmt(simulated)} s of the twin` : 'the twin'}… ${((performance.now() - started) / 1000).toFixed(0)} s`, bar)
+  }
+  const timer = setInterval(waiting, 500)
+  waiting()
+  try {
+    const response = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const result = await response.json()
+    clearInterval(timer)
+    if (!result.ok) { $('status').replaceChildren(html('div', { class: 'error' }, result.error || 'the run failed')); return }
+    state.previous = state.run
+    state.run = { ...result, set }
+    state.runs += 1
+    const span = result.t.length ? fmt(result.t[result.t.length - 1] - result.t[0]) : '0'
+    const changed = state.previous ? Object.keys(set).filter((k) => String(set[k]) !== String(state.previous.set[k])).map((k) => `${k} ${state.previous.set[k]} → ${set[k]}`) : []
+    $('status').textContent = `Run ${state.runs} at ${new Date().toLocaleTimeString()}: ${span} s simulated in ${result.seconds} s (${result.rows} rows, ${Object.keys(result.series).length} columns). `
+      + (state.previous ? (changed.length ? `Changed: ${changed.join(', ')}. The previous run is the faint line.` : 'Same arguments as the previous run: the charts are the same.') : 'Charts below.')
+    drawCharts()
+    $('charts-card').scrollIntoView({ behavior: 'smooth', block: 'start' })
+    $('charts-card').classList.remove('fresh')
+    void $('charts-card').offsetWidth
+    $('charts-card').classList.add('fresh')
+  } catch (error) {
+    clearInterval(timer)
+    $('status').replaceChildren(html('div', { class: 'error' }, `the studio server did not answer: ${error.message}`))
+  } finally {
+    button.disabled = false
+    button.textContent = 'Run'
+  }
+}
+
+// ---- charts -----------------------------------------------------------------------------------------------------
+const FALLBACK_COLORS = ['#1f5fbf', '#c8322b', '#0f6e56', '#7b3fa0', '#b7791f', '#0e7490', '#b83280', '#4a5568']
+
+function fallbackSpec(series) {
+  const names = Object.keys(series)
+  return { views: [{ id: 'all', label: 'All signals' }], sections: [{ title: '', charts: names.map((name, i) => ({
+    title: name, unit: '', unit_right: '', replace: {},
+    traces: [{ label: name, source: [name], color: FALLBACK_COLORS[i % FALLBACK_COLORS.length], axis: 'left', style: 'line', views: ['all'], alone: ['all'] }] })) }] }
+}
+
+function ticks(lo, hi, count = 4) {
+  if (!(hi - lo > 1e-9 * Math.max(1, Math.abs(lo), Math.abs(hi)))) { const pad = Math.abs(lo) * 0.1 || 1; lo -= pad; hi += pad }
+  const raw = (hi - lo) / count
+  const mag = 10 ** Math.floor(Math.log10(raw))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag
+  const first = Math.floor(lo / step) * step
+  const out = []
+  for (let v = first; v <= hi + step * 0.999; v += step) out.push(+v.toPrecision(12))
+  return out.length > 1 ? out : [lo, hi]
+}
+
+function extent(items) {
+  let lo = Infinity, hi = -Infinity
+  for (const item of items) for (const v of item.values) if (Number.isFinite(v)) { if (v < lo) lo = v; if (v > hi) hi = v }
+  return lo === Infinity ? null : [lo, hi]
+}
+
+function drawChart(panel, items, t, ghost) {
+  const W = 620, H = 230
+  const left = items.filter((i) => i.axis !== 'right'), right = items.filter((i) => i.axis === 'right')
+  const m = { l: 48, r: right.length ? 46 : 14, t: 10, b: 24 }
+  const card = html('div', { class: 'chart' })
+  const title = html('h3', {}, panel.title + ' ')
+  title.append(html('span', { class: 'unit' }, [panel.unit, right.length ? panel.unitRight : ''].filter(Boolean).join('  ·  right: ')))
+  card.append(title)
+  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${panel.title} against time` })
+  const t0 = t[0], t1 = t[t.length - 1] > t0 ? t[t.length - 1] : t0 + 1
+  const x = (v) => m.l + ((v - t0) / (t1 - t0)) * (W - m.l - m.r)
+  const olds = (ghost?.items || []).filter((old) => old.kind !== 'points')
+  const axis = (group) => {
+    const range = extent([...group, ...olds.filter((old) => group.some((i) => i.name === old.name))])
+    if (!range) return null
+    const marks = ticks(range[0], range[1])
+    const lo = marks[0], hi = marks[marks.length - 1]
+    return { marks, y: (v) => H - m.b - ((v - lo) / (hi - lo)) * (H - m.t - m.b) }
+  }
+  const axisLeft = axis(left), axisRight = axis(right)
+  const main = axisLeft || axisRight
+  for (const v of (main?.marks || [])) svg.append(el('line', { x1: m.l, x2: W - m.r, y1: main.y(v), y2: main.y(v), class: 'gridline' }))
+  for (const v of (axisLeft?.marks || [])) svg.append(el('text', { x: m.l - 6, y: axisLeft.y(v) + 3.5, 'text-anchor': 'end', class: 'tick' }, fmt(v)))
+  for (const v of (axisRight?.marks || [])) svg.append(el('text', { x: W - m.r + 6, y: axisRight.y(v) + 3.5, class: 'tick' }, fmt(v)))
+  for (const v of ticks(t0, t1, 6)) if (v >= t0 && v <= t1) svg.append(el('text', { x: x(v), y: H - 7, 'text-anchor': 'middle', class: 'tick' }, `${fmt(v)} s`))
+  for (const old of (ghost?.items || [])) {
+    const item = items.find((i) => i.name === old.name)
+    const scale = item && (item.axis === 'right' ? axisRight : axisLeft)
+    if (!scale || old.kind === 'points') continue
+    let d = '', pen = false
+    for (let i = 0; i < old.values.length; i++) {
+      const v = old.values[i]
+      if (!Number.isFinite(v) || ghost.t[i] > t1) { pen = false; continue }
+      d += `${pen ? 'L' : 'M'}${x(ghost.t[i]).toFixed(1)},${scale.y(v).toFixed(1)}`
+      pen = true
+    }
+    svg.append(el('path', { d, fill: 'none', stroke: item.color, 'stroke-width': 1.2, opacity: 0.28 }))
+  }
+  for (const item of items) {
+    const scale = item.axis === 'right' ? axisRight : axisLeft
+    if (!scale) continue
+    if (item.kind === 'points') {
+      const g = el('g', { fill: item.color })
+      const shown = item.values.map((v, i) => [v, i]).filter(([v]) => Number.isFinite(v))
+      const stride = Math.max(1, Math.ceil(shown.length / 600))
+      for (let k = 0; k < shown.length; k += stride) g.append(el('circle', { cx: x(t[shown[k][1]]).toFixed(1), cy: scale.y(shown[k][0]).toFixed(1), r: 1.8 }))
+      svg.append(g)
+      continue
+    }
+    let d = '', pen = false
+    for (let i = 0; i < item.values.length; i++) {
+      const v = item.values[i]
+      if (!Number.isFinite(v)) { pen = false; continue }
+      d += `${pen ? 'L' : 'M'}${x(t[i]).toFixed(1)},${scale.y(v).toFixed(1)}`
+      pen = true
+    }
+    const path = el('path', { d, fill: 'none', stroke: item.color, 'stroke-width': item.dashed ? 1.4 : item.axis === 'right' ? 1.1 : 1.6, 'stroke-linejoin': 'round' })
+    if (item.dashed) path.setAttribute('stroke-dasharray', '6 4')
+    svg.append(path)
+  }
+  const cursor = el('line', { y1: m.t, y2: H - m.b, class: 'cursor', opacity: 0 })
+  svg.append(cursor)
+  card.append(svg)
+  const keys = html('div', { class: 'keys' })
+  const readouts = items.map((item) => {
+    const key = html('span', { class: 'key' })
+    const mark = html('i', { class: item.kind === 'points' ? 'points' : item.dashed ? 'dashed' : '' })
+    mark.style[item.kind === 'points' ? 'background' : 'borderTopColor'] = item.color
+    const value = html('b')
+    key.append(mark, item.name + (item.axis === 'right' ? ' (right)' : ''), value)
+    keys.append(key)
+    return value
+  })
+  const when = html('b')
+  keys.append(when)
+  card.append(keys)
+  const show = (index) => {
+    readouts.forEach((node, k) => {
+      let v = null
+      for (let i = index; i >= 0 && index - i < 400; i--) if (Number.isFinite(items[k].values[i])) { v = items[k].values[i]; break }
+      node.textContent = index === null ? '' : fmt(v)
+    })
+    when.textContent = index === null ? '' : `t = ${fmt(t[index])} s`
+  }
+  svg.addEventListener('mousemove', (event) => {
+    const box = svg.getBoundingClientRect()
+    const time = t0 + (((event.clientX - box.left) / box.width) * W - m.l) / (W - m.l - m.r) * (t1 - t0)
+    let lo = 0, hi = t.length - 1
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (t[mid] < time) lo = mid + 1; else hi = mid }
+    cursor.setAttribute('x1', x(t[lo])); cursor.setAttribute('x2', x(t[lo])); cursor.setAttribute('opacity', 1)
+    show(lo)
+  })
+  svg.addEventListener('mouseleave', () => { cursor.setAttribute('opacity', 0); show(null) })
+  return card
+}
+
+function drawCharts() {
+  const tabs = $('tabs'), box = $('charts')
+  tabs.replaceChildren()
+  $('charts-error').replaceChildren()
+  if (state.project?.dashboards_error) $('charts-error').append(html('div', { class: 'error' }, state.project.dashboards_error))
+  if (!state.run) { box.replaceChildren(html('span', { class: 'muted' }, 'Run the twin to draw the charts declared in the project.')); return }
+  const boards = { ...(state.project?.dashboards || {}) }
+  const built = {}
+  const skeleton = []   // dashboards declared with rows but no charts yet (dtm new)
+  for (const [name, spec] of Object.entries(boards)) {
+    built[name] = buildPanels(spec, state.run.series, { needData: true, t: state.run.t })
+    if (!spec.sections.some((section) => section.charts.length)) skeleton.push(name)
+    if (!built[name].length) delete boards[name]
+  }
+  if (skeleton.length) $('charts-error').append(html('div', { class: 'muted' },
+    `The dashboard${skeleton.length > 1 ? 's' : ''} ${skeleton.join(', ')} ha${skeleton.length > 1 ? 've' : 's'} rows but no charts yet: add a Chart in twin/charts (see the docstring of the file), then Reload. Every signal of the run is drawn below meanwhile.`))
+  if (!Object.keys(boards).length) {
+    boards['all signals'] = fallbackSpec(state.run.series)
+    built['all signals'] = buildPanels(boards['all signals'], state.run.series, { needData: true, t: state.run.t })
+  }
+  if (!boards[state.board]) state.board = Object.keys(boards)[0]
+  const spec = boards[state.board], panels = built[state.board]
+  const before = state.previous ? buildPanels(spec, state.previous.series, { needData: true, t: state.previous.t }) : []
+  const views = spec.views.filter((view) => panels.some((panel) => inView(panel.series, view.id).length))
+  if (!views.some((view) => view.id === state.view)) state.view = views[0]?.id
+  const tab = (label, on, pick) => { const b = html('button', { class: on ? 'on' : '', type: 'button' }, label); b.addEventListener('click', pick); return b }
+  if (Object.keys(boards).length > 1) {
+    for (const name of Object.keys(boards)) tabs.append(tab(name, name === state.board, () => { state.board = name; drawCharts() }))
+    tabs.append(html('span', { class: 'gap' }))
+  }
+  if (views.length > 1) for (const view of views) tabs.append(tab(view.label, view.id === state.view, () => { state.view = view.id; drawCharts() }))
+  box.replaceChildren()
+  let section = null
+  for (const panel of panels) {
+    const items = inView(panel.series, state.view)
+    if (!items.length) continue
+    if (panel.section && panel.section !== section) { section = panel.section; box.append(html('div', { class: 'section-title' }, section)) }
+    const old = before.find((p) => p.title === panel.title)
+    box.append(drawChart(panel, items, state.run.t, old ? { items: inView(old.series, state.view), t: state.previous.t } : null))
+  }
+  if (!box.children.length) box.append(html('span', { class: 'muted' }, 'No chart of this dashboard reads a column of the run.'))
+}
+
+// ---- project ----------------------------------------------------------------------------------------------------
+async function load() {
+  $('reload').disabled = true
+  try {
+    const project = await (await fetch('/api/project')).json()
+    if (!project.ok) {
+      state.project = { graph: null, graph_error: project.error, dashboards: {}, config: null }
+    } else {
+      state.project = project
+      $('title').textContent = `${project.name} · dtm studio`
+      document.title = `${project.name} · dtm studio`
+      $('folder').textContent = project.folder
+    }
+  } catch (error) {
+    state.project = { graph: null, graph_error: `the studio server did not answer: ${error.message}`, dashboards: {}, config: null }
+  }
+  if (state.selected && state.selected !== 'inputs' && !state.project.graph?.nodes.some((n) => n.name === state.selected)) state.selected = null
+  drawGraph(); drawDetail(); drawForm(); drawCharts()
+  $('reload').disabled = false
+}
+
+$('reload').addEventListener('click', load)
+$('run-form').addEventListener('submit', runTwin)
+load()
+</script>
+</body>
+</html>
