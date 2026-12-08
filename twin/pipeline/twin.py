@@ -1,4 +1,6 @@
 """FrEDTwin: runs the FrED twin graph (twin/graph.py) over time with run inputs, a schedule, faults and health."""
+import itertools
+import math
 import random
 
 import pandas as pd
@@ -147,12 +149,14 @@ class FrEDTwin:
                 **self.controller.logged_gains()}
 
     def iter_rows(self):
-        """Yield one logged row every log_every steps; stop when the health hold trips (self.fail_t)."""
+        """Yield one logged row every log_every steps; stop at t_end (never when it is infinite) or when the health
+        hold trips (self.fail_t)."""
         T0 = self.blocks["heater"].params["T_amb"] if self.initial_temperature is None else float(self.initial_temperature)
         self.graph.set_feedback(measured_temperature=T0, measured_rpm=0.0, measured_diameter=0.0, fiber_diameter=0.0)
         self.fail_t, fail_streak = None, 0
         t = 0.0
-        for k in range(int(round(self.t_end / self.dt))):
+        steps = itertools.count() if math.isinf(self.t_end) else range(int(round(self.t_end / self.dt)))
+        for k in steps:
             y = self._step(t)
             margins = self.health_index.margins(y)
             hi = min(margins.values())

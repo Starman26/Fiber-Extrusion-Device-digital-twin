@@ -1,7 +1,7 @@
 """Digital Twin tab backend: runs the twin at wall-clock pace and applies live setpoint changes.
 
 JSON lines protocol:
-  stdin   {"cmd": "start", <simulate_json request>, "speed": 1}   first line
+  stdin   {"cmd": "start", <simulate_json request>, "speed": 1}   first line; no "t_end": runs until "stop"
           {"cmd": "set", "set": {"temperature_setpoint": 99, ...}}
           {"cmd": "pause"} | {"cmd": "resume"} | {"cmd": "stop"}
           {"cmd": "fault", "kind": <twin/faults/catalog.py>} | {"cmd": "fault_cancel", "fault_id": n} | {"cmd": "fault_now", "fault_id": n}
@@ -98,7 +98,9 @@ def main():
         emit({"ok": False, "error": "expected cmd 'start'"})
         return
     try:
-        t_end = float(req.get("t_end") or 600.0)
+        t_end = float(req.get("t_end") or "inf")   # no t_end: runs until stopped
+        if not t_end > 0:
+            raise ValueError("t_end must be positive, or left out to run until stopped")
         speed = max(0.1, float(req.get("speed") or 1.0))
         schedule = [dict(e) for e in req.get("schedule", [])]
         head = initial_set(req)
@@ -120,7 +122,7 @@ def main():
     names += [name + "_healthy" for name in HEALTHY]
     groups = {g: [c for c in cols if c in names] for g, cols in GROUPS.items()}
     groups["other"] = [c for c in names if c not in known]
-    emit({"ok": True, "t_end": t_end, "speed": speed, "groups": groups, "machine": twin.machine})
+    emit({"ok": True, "t_end": None if math.isinf(t_end) else t_end, "speed": speed, "groups": groups, "machine": twin.machine})
 
     commands = queue.Queue()
     threading.Thread(target=reader, args=(commands,), daemon=True).start()

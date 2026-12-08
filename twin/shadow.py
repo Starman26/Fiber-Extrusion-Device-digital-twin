@@ -3,7 +3,7 @@
     dtm shadow --host 192.168.1.50                 rows from the Pi (twin_link.py, port 5555); in a dtm project
     dtm shadow --replay <session.csv> --speed 10   replay a recorded session
     dtm shadow --saiph fred3-lab-1                 rows of a FrED on another bridge, through your ORION account
-                                                   (twin/saiph.py; `orion login` first; read-only, no actuation)
+                                                   (twin/saiph.py; `orion login` first; control as ORION actions)
     ... --save outputs/shadow_<stamp>.csv          also write output rows to CSV
     python -m twin.shadow ...                      the same, from this package; apps/scripts/shadow_twin.py in the app
 
@@ -27,7 +27,7 @@ JSON lines protocol (same as live_twin.py):
           {"faults": [...]} | {"fault_ack": ..., "id": n}
           {"end": true, "rows": n}
   stdin   {"cmd": "stop"}   (or stdin closed; ignored with --no-stdin)
-          {"cmd": "actuate", "set": {"target_temperature_C": 100, ...}}   --host only, needs twin_control.py enabled on the Pi
+          {"cmd": "actuate", "set": {"target_temperature_C": 100, ...}}   --host (twin_control.py on the Pi) or --saiph (set_setpoints)
           {"cmd": "phase", "phase": "extrusion_ok|fiber_broke|insufficient_material|other|waiting", "note": "..."}
           {"cmd": "fault", "kind": <twin/faults/catalog.py>, "twin": true, "physical": false, "duration_s": 90}
           {"cmd": "fault_cancel", "fault_id": n}
@@ -68,6 +68,48 @@ MEASURE = {name: (column, next((c for n, c in CONTRACT.diameter_sources.items() 
 stop_flag = threading.Event()
 emit_lock = threading.Lock()
 link = {"sock": None, "lock": threading.Lock(), "seq": 0}   # Pi connection
+remote = {"device": None}   # --saiph: control goes through ORION actions of that device (twin/saiph.py)
+REMOTE_FAULT_MAX_S = 300.0  # the fred3 plugin caps inject_fault's max_s here
+
+
+def connected():
+    """True when requests can reach the FrED: the Pi socket, or ORION with --saiph."""
+    return link["sock"] is not None or remote["device"] is not None
+
+
+def remote_action(action, params, done):
+    """Runs one ORION action of the followed FrED in the background; done(ok, data or error text)."""
+    def run():
+        from twin.saiph import device_action
+        try:
+            done(True, device_action(remote["device"], action, params))
+        except Exception as exc:  # noqa: BLE001
+            done(False, str(exc))
+    threading.Thread(target=run, daemon=True).start()
+
+
+def remote_request(req):
+    """send_pi over ORION: faults become inject_fault / clear_fault; pings are the bridge's job."""
+    with link["lock"]:
+        link["seq"] += 1
+        rid = link["seq"]
+    if "fault" not in req:
+        return rid
+    name = req["fault"]
+
+    def done(ok, out):
+        if name and not pi_answer(rid, ok, "" if ok else out):
+            emit({"fault_ack": name, "id": rid} if ok else {"refused": out, "id": rid})
+        if not name and not ok:
+            emit({"warning": "could not clear the fault on the FrED: %s" % out})
+    if name:
+        max_s = min(float(req.get("max_s") or 60.0), REMOTE_FAULT_MAX_S)
+        if max_s < float(req.get("max_s") or 0.0):
+            emit({"warning": "over MCP the FrED plays a fault for at most %.0f s; the twin keeps it longer" % max_s})
+        remote_action("inject_fault", {"fault": name, "max_s": max_s}, done)
+    else:
+        remote_action("clear_fault", {}, done)
+    return rid
 def _span(name, default):
     """Reads an "a,b" span in seconds from the environment."""
     try:
@@ -108,6 +150,8 @@ state = AppState()
 
 def send_pi(req):
     """Sends a request to the Pi. Returns the request id, or None if not connected."""
+    if remote["device"] is not None:
+        return remote_request(req)
     with link["lock"]:
         sock = link["sock"]
         if sock is None:
@@ -163,7 +207,7 @@ def queue_fault(kind, twin=True, physical=False, duration_s=None):
     note = ""
     if physical and not FAULTS[kind]["physical"]:
         physical, note = False, "twin only: this fault cannot be reproduced on the machine"
-    if physical and link["sock"] is None:
+    if physical and not connected():
         physical, note = False, "twin only: not connected to the FrED"
     if not twin and not physical:
         twin, note = True, (note + "; " if note else "") + "played in the twin"
@@ -257,7 +301,10 @@ def clean(v):
 
 
 def actuate(values, kind="set", note=None):
-    """Sends {"set": values} or {"phase": values, "note": note} to the Pi."""
+    """Sends {"set": values} or {"phase": values, "note": note} to the Pi (or as ORION actions with --saiph)."""
+    if remote["device"] is not None:
+        actuate_remote(values, kind, note)
+        return
     with link["lock"]:
         sock = link["sock"]
         if sock is None:
@@ -275,9 +322,31 @@ def actuate(values, kind="set", note=None):
             emit({"refused": "could not send to the FrED: %s" % exc, "id": req["id"]})
 
 
+def actuate_remote(values, kind, note):
+    """actuate() over ORION: set_setpoints / set_phase of the fred3 plugin, answered like the Pi does."""
+    with link["lock"]:
+        link["seq"] += 1
+        rid = link["seq"]
+
+    def done(ok, out):
+        if not ok:
+            emit({"refused": out, "id": rid})
+        elif kind == "phase":
+            emit({"phase_ack": out.get("phase", values), "note": out.get("note", note or ""), "id": rid})
+        else:
+            emit({"actuated": out.get("applied", values), "id": rid})
+            for text in out.get("warnings") or []:
+                emit({"warning": text})
+    if kind == "phase":
+        remote_action("set_phase", {"phase": values, "note": note or ""}, done)
+    else:
+        emit({"actuate_sent": values, "id": rid})
+        remote_action("set_setpoints", dict(values), done)
+
+
 def mark_phase(phase, note=""):
     """Marks the fiber phase on the Pi if it records phases, else locally."""
-    if state.pi_phase and link["sock"] is not None:
+    if state.pi_phase and connected():
         actuate(phase, kind="phase", note=note)
         with state.lock:
             state.pending = (phase, state.last_row_t)
@@ -505,6 +574,7 @@ def main(argv=None) -> int:
         source = tcp_rows(args.host, args.port)
     elif args.saiph:
         from twin.saiph import saiph_rows
+        remote["device"] = args.saiph
         source = saiph_rows(args.saiph, args.rate_hz, stop=stop_flag, warn=lambda text: emit({"warning": text}))
     else:
         source = csv_rows(args.replay, args.speed)
@@ -544,7 +614,7 @@ def main(argv=None) -> int:
             state.last_row_t = t_row
             if CONTRACT.phase_column in row:
                 state.pi_phase = True
-            if state.phase is not None and (link["sock"] is None or CONTRACT.phase_column not in row):
+            if state.phase is not None and (not connected() or CONTRACT.phase_column not in row):
                 row[CONTRACT.phase_column] = state.phase
             # no phase column and no phase marked locally: the row keeps no phase and twin/sync.py does not gate the
             # diameter (a session recorded before the phase existed replays whole)

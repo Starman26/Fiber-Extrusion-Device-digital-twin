@@ -4,6 +4,7 @@
     for kind, msg in saiph_rows("fred3-lab-1"):          # ("meta", {...}) and ("row", {...}), like shadow.tcp_rows
         ...
     python -m twin.saiph fred3-lab-1 [--rate-hz 10] [--fields temperature_C,diameter_camera_mm]   prints them
+    device_action("fred3-lab-1", "set_setpoints", {"target_temperature_C": 100})   control, as the IP link does
 
 How it works: POST /api/devices/{id}/rows asks ORION for the machine's live rows; the server tells the bridge
 that holds the machine (plugin orion-bridge-fred3 0.4.0 or newer) to publish them, and relays them to this
@@ -25,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-__all__ = ["saiph_rows", "start_rows", "devices", "ApiError", "main"]
+__all__ = ["saiph_rows", "start_rows", "devices", "device_action", "ApiError", "main"]
 
 
 def api_base():
@@ -80,6 +81,20 @@ def devices(device_type="fred3"):
         if (r.get("type") or card.get("device_type")) == device_type:
             out.append((r.get("robot_id"), r.get("lab_id") or r.get("bridge_id") or "?", bool(r.get("connected", True))))
     return out
+
+
+def device_action(device, action, params=None, timeout_s=30.0):
+    """Runs one action of the device's bridge plugin through ORION (POST /api/devices/{id}/actions).
+
+    Returns the action's data; raises ApiError when ORION or the machine refuses it.
+    """
+    body = {"action": action, "params": params or {}, "timeout_s": timeout_s, "client": {"name": "fred-twin"}}
+    out = call("/api/devices/%s/actions" % urllib.parse.quote(device, safe=""), body, timeout=timeout_s + 10.0)
+    result = out.get("result") if isinstance(out.get("result"), dict) else {}
+    if result.get("status") == "error":
+        raise ApiError(200, str(result.get("error_code") or ""), str(result.get("error") or "refused by the machine"))
+    data = result.get("data")
+    return data if isinstance(data, dict) else result
 
 
 def start_rows(device, rate_hz=10.0):

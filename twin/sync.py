@@ -112,7 +112,7 @@ class ShadowTwin:
     otherwise the observer corrects the state alone. True: all, False: none, or names from FOLLOW. Default: DEFAULT_FOLLOW of the machine.
     """
 
-    def __init__(self, machine="mit", seed=1, t_end=6 * 3600.0, debounce_s=2.0, measured_column=CONTRACT.diameter_column(),
+    def __init__(self, machine="mit", seed=1, t_end=float("inf"), debounce_s=2.0, measured_column=CONTRACT.diameter_column(),
                  ig_lag_s=0.0, observer=None, model=None, physics="model", extra_column=CONTRACT.diameter_column("ig"),
                  observers=OBSERVERS, follow=None):
         self.kwargs = {"machine": machine, "seed": seed, "t_end": t_end, "fail_hold": float("inf"), "model": model,

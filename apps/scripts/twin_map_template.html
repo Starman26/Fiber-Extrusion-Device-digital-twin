@@ -665,7 +665,7 @@ function renderLink() {
   box('ip', 520, 70, 320, 170, 'By IP · same network', [line('the PC opens <pi-ip>:5555 itself'), line('watch and control: setpoints, phases, failures', 'small'),
     line('Connect bar → IP', 'small')])
   box('mcp', 520, 320, 320, 210, 'By MCP · ORION (Saiph protocol)', [line('orion-bridge-fred3 on the Pi reads the link'), line('ORION relays the rows: POST /api/devices/{id}/rows + WebSocket', 'small'),
-    line('twin/saiph.py reads them on this PC, from anywhere', 'small'), line('watch only · needs Sign in for MCP', 'small'), line('Connect bar → MCP', 'small')])
+    line('twin/saiph.py reads them on this PC, from anywhere', 'small'), line('watch or control (ORION actions) · Sign in for MCP', 'small'), line('Connect bar → MCP', 'small')])
   box('replay', 520, 610, 320, 120, 'Session CSV · replay', [line('a saved session_<stamp>.csv played as if live'), line('Connect bar → IP, with the path of the CSV', 'small')])
 
   box('shadow', 1020, 70, 300, 300, 'Shadow twin · twin/shadow.py', [line('one row in → twin inputs (sync.py)'), line('free twin and synced twin step together', 'small'),
@@ -682,7 +682,7 @@ function renderLink() {
   wire('ip', 'shadow', [[840, 130], [1020, 130]], 'main', 'rows', 930, 130)
   wire('shadow', 'ip', [[1020, 200], [840, 200]], 'dash', 'set · phase · fault (Control)', 930, 200)
   wire('ip', 'linkpi', [[520, 215], [460, 215], [460, 610], [340, 610]], 'dash', 'commands', 463, 430)
-  wire('mcp', 'shadow', [[840, 420], [930, 420], [930, 300], [1020, 300]], 'main', 'WebSocket rows (read only)', 930, 440)
+  wire('mcp', 'shadow', [[840, 420], [930, 420], [930, 300], [1020, 300]], 'main', 'rows · ORION actions', 930, 440)
   wire('replay', 'shadow', [[840, 670], [960, 670], [960, 340], [1020, 340]], 'dot', 'CSV rows', 900, 655)
   wire('shadow', 'app', [[1130, 370], [1130, 470]], 'main', 'rows + twin columns', 1130, 420)
   wire('app', 'shadow', [[1230, 470], [1230, 370]], 'dash', 'commands', 1230, 420)

@@ -36,7 +36,7 @@ const RUN_INPUTS = new Set(CHANGEABLE.map(([key]) => key))
 const FLUSH_MS = 250
 const APPLY_DELAY_MS = 500 // debounce before sending edits
 const FRED_KEY = 'fredTarget'
-const VIA_KEY = 'fredVia' // 'ip': straight to the Pi (or a session CSV) · 'mcp': through ORION, read-only
+const VIA_KEY = 'fredVia' // 'ip': straight to the Pi (or a session CSV) · 'mcp': through ORION (control as ORION actions)
 const DEVICE_KEY = 'fredDevice'
 const stored = (key, fallback = '') => { try { return localStorage.getItem(key) || fallback } catch { return fallback } }
 const SETUP_KEY = 'playback-twin-setup'
@@ -1024,7 +1024,8 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const [fredDevice, setFredDevice] = useState(() => stored(DEVICE_KEY))
   const [devices, setDevices] = useState({ loading: false, list: null, error: '' })
   const [linkVia, setLinkVia] = useState('ip') // how the connected FrED was reached
-  const readOnly = linkVia === 'mcp'
+  const overMcp = linkVia === 'mcp'
+  const replaying = !overMcp && Boolean(fredRequest(fredTarget).replay)
   const loadDevices = async () => {
     setDevices({ loading: true, list: null, error: '' })
     try {
@@ -1424,7 +1425,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       const bad = Object.entries(initial).find(([key, value]) => !MODE_KEYS.has(key) && (value === null || Number.isNaN(value)))
       if (bad) throw new Error(`${bad[0].replaceAll('_', ' ')} is not a number`)
       const request = {
-        cmd: 'start', model: 'twin', machine: form.machine, t_end: num(form.t_end), seed: num(form.seed) || 1, first_dt: num(form.first_dt) || 0,
+        cmd: 'start', model: 'twin', machine: form.machine, seed: num(form.seed) || 1, first_dt: num(form.first_dt) || 0,
         speed: 1, schedule: [{ t: 0, set: { ...initial, label: 'start' } }, ...changes],
       }
       const { id } = await startLive(request)
@@ -1564,8 +1565,8 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               queue={faultQueue}
               note={faultNote}
               twinOnly={!fredOn}
-              canPhysical={fredOn && !readOnly && fredMode === 'control' && !fredRequest(fredTarget).replay}
-              physicalWhy={readOnly ? 'Over MCP the twin only watches the FrED' : fredRequest(fredTarget).replay ? 'Only with the real FrED, not a replayed CSV' : 'Switch to Control to inject failures in the real FrED'}
+              canPhysical={fredOn && fredMode === 'control' && !replaying}
+              physicalWhy={replaying ? 'Only with the real FrED, not a replayed CSV' : 'Switch to Control to inject failures in the real FrED'}
               now={data?.t?.length ? data.t[data.t.length - 1] : 0}
               onSend={sendFault}
               onCancel={endFault}
@@ -1576,8 +1577,8 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
             <section className="gui-block"><p className="gui-label">Run the twin, or connect to the FrED, to send failures.</p></section>
           )}
           {shownSide === 'observer' && <Observer data={data} idx={statusIdx} />}
-          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel={!readOnly} note={phaseNote} onPhase={sendPhase} />}
-          {fredOn && !readOnly && shownSide === 'real' && fredMode === 'control' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
+          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel note={phaseNote} onPhase={sendPhase} />}
+          {fredOn && shownSide === 'real' && fredMode === 'control' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
           {fredOn && (shownSide === 'real' || shownSide === 'twin') && (
             <FredControls data={data} idx={statusIdx} target={fredTarget} view={shownSide === 'twin' ? 'twin' : chartView === 'compare' ? 'compare' : 'real'} />
           )}
@@ -1676,7 +1677,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
             {!fredOn && (
               <div className="view-tabs side-via" role="tablist" aria-label="How to reach the FrED">
                 {[['ip', 'IP', 'Straight to the Raspberry Pi of the FrED on this network (or a session CSV): watch and control'],
-                  ['mcp', 'MCP', 'Through your ORION account (Saiph protocol), from anywhere: watch only']].map(([id, label, title]) => (
+                  ['mcp', 'MCP', 'Through your ORION account (Saiph protocol), from anywhere: watch, or control through ORION actions']].map(([id, label, title]) => (
                   <button key={id} type="button" role="tab" aria-selected={via === id} className={via === id ? 'on' : ''} title={title} onClick={() => pickVia(id)}>
                     {label}
                   </button>
@@ -1700,11 +1701,11 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               </button>
               {fredOn ? (
                 <>
-                  <span className="gui-label side-target" title={readOnly ? fredDevice : fredTarget}>
-                    FrED · {readOnly ? `${fredDevice} over MCP` : shortTarget(fredTarget)}
+                  <span className="gui-label side-target" title={overMcp ? fredDevice : fredTarget}>
+                    FrED · {overMcp ? `${fredDevice} over MCP` : shortTarget(fredTarget)}
                   </span>
                   <span className="fred-mode" role="group" aria-label="Watch or control the FrED">
-                    {(readOnly ? [['watch', 'Watch']] : [['watch', 'Watch'], ['control', 'Control']]).map(([id, name]) => (
+                    {[['watch', 'Watch'], ['control', 'Control']].map(([id, name]) => (
                       <button
                         key={id}
                         type="button"
