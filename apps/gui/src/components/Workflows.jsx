@@ -14,7 +14,7 @@ function formatWhen(value) {
 
 const fileOf = (name) => `${String(name || 'workflow').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 48) || 'workflow'}.json`
 
-// The Workflows tab of the AI view: a centered list of saved workflows and past runs; opening one shows its canvas,
+// The Workflows tab of the AI view: a centered list of saved workflows (past runs are in Results); opening one shows its canvas,
 // step editor and run log as a sub view
 const BOTTOM_KEY = 'workflow-bottom-height'
 
@@ -28,7 +28,6 @@ export default function Workflows({ providers }) {
   const [errors, setErrors] = useState(null)
   const [message, setMessage] = useState('')
   const [run, setRun] = useState(null)           // {id, events: [], status: {index: state}, done, verdict}
-  const [runs, setRuns] = useState(null)
   // Height of the bottom bar, dragged from its top edge (null: as tall as its content); remembered between sessions
   const [bottomH, setBottomH] = useState(() => { try { return Number(localStorage.getItem(BOTTOM_KEY)) || null } catch { return null } })
   const bottomRef = useRef(null)
@@ -55,9 +54,8 @@ export default function Workflows({ providers }) {
   const source = useRef(null)
 
   const refresh = useCallback(() => listWorkflows().then((data) => { setList(data.workflows || []); setFolder(data.folder || '') }).catch(() => setList([])), [])
-  const refreshRuns = useCallback(() => listRuns().then((data) => setRuns(data.runs || [])).catch(() => setRuns([])), [])
 
-  useEffect(() => { refresh(); refreshRuns() }, [refresh, refreshRuns])
+  useEffect(() => { refresh() }, [refresh])
 
   // A run started before this tab was opened (or before a reload) is picked up again
   useEffect(() => {
@@ -132,7 +130,7 @@ export default function Workflows({ providers }) {
         const done = Boolean(msg.end) || msg.exit !== undefined || prev.done
         return { ...prev, status, events, done, verdict: msg.end ? msg.verdict : prev.verdict, saved: msg.end ? msg.saved : prev.saved }
       })
-      if (msg.end || msg.exit !== undefined) { es.close(); refreshRuns() }
+      if (msg.end || msg.exit !== undefined) es.close()
     }
     es.onerror = () => { es.close(); setRun((prev) => (prev && prev.id === id ? { ...prev, done: true } : prev)) }
   }
@@ -164,7 +162,7 @@ export default function Workflows({ providers }) {
     setDefinition(null); setOpen(null); setDirty(false); setSelected(null); setErrors(null); setMessage('')
   }
 
-  // The list: saved workflows, a run in progress and past runs, in a centered column
+  // The list: saved workflows and a run in progress, in a centered column
   if (!definition) {
     return (
       <div className="wf-home">
@@ -196,22 +194,6 @@ export default function Workflows({ providers }) {
 
         {run && <RunPanel run={run} running={running} />}
 
-        <div className="ai-heading-row wf-runs-head">
-          <h2 className="ai-heading">Past runs</h2>
-          <button type="button" className="ai-btn" onClick={refreshRuns}>Refresh</button>
-        </div>
-        {runs?.length === 0 && <p className="ai-check-detail">No runs yet.</p>}
-        {runs?.map((row) => (
-          <div key={row.id} className="wf-run-row">
-            <span className="wf-item-name">{row.workflow} <span className={`ai-status ${row.ok ? (row.verdict?.correct ? 'ok' : 'bad') : 'warn'}`}>{!row.ok ? 'failed' : row.verdict ? (row.verdict.correct ? 'correct' : 'wrong') : 'no verdict'}</span></span>
-            <span className="ai-check-detail">
-              {formatWhen(row.started_at)} · {row.agent?.provider}{row.agent?.model ? ` ${row.agent.model}` : ''}
-              {row.verdict && ` · injected ${row.verdict.truth}, said ${row.verdict.said || 'nothing'}`}
-              {row.trigger?.latency_s != null && ` · trigger ${row.trigger.latency_s} s after the fault`}
-              {!row.ok && row.error && ` · ${row.error}`}
-            </span>
-          </div>
-        ))}
       </div>
     )
   }
@@ -297,6 +279,34 @@ function RunPanel({ run, running }) {
       <ol className="wf-log">
         {run.events.map((e, i) => <li key={i} className={e.bad ? 'bad' : ''}><span className="wf-log-t">{e.t != null ? `${e.t.toFixed(0)} s` : ''}</span>{e.text}</li>)}
       </ol>
+    </section>
+  )
+}
+
+// Results tab of the AI view: every finished workflow run, newest first (outputs/workflows of the project)
+export function PastRuns() {
+  const [runs, setRuns] = useState(null)
+  const refreshRuns = useCallback(() => listRuns().then((data) => setRuns(data.runs || [])).catch(() => setRuns([])), [])
+  useEffect(() => { refreshRuns() }, [refreshRuns])
+  return (
+    <section className="ai-section">
+      <div className="ai-heading-row">
+        <h2 className="ai-heading">Past runs</h2>
+        <button type="button" className="ai-btn" onClick={refreshRuns}>Refresh</button>
+      </div>
+      {runs?.length === 0 && <p className="ai-check-detail">No runs yet.</p>}
+      {runs?.map((row) => (
+        <div key={row.id} className="wf-run-row">
+          <span className="wf-item-name">{row.workflow} <span className={`ai-status ${row.ok ? (row.verdict?.correct ? 'ok' : 'bad') : 'warn'}`}>{!row.ok ? 'failed' : row.verdict ? (row.verdict.correct ? 'correct' : 'wrong') : 'no verdict'}</span></span>
+          <span className="ai-check-detail">
+            {formatWhen(row.started_at)} · {row.agent?.provider}{row.agent?.model ? ` ${row.agent.model}` : ''}
+            {row.verdict && ` · injected ${row.verdict.truth}, said ${row.verdict.said || 'nothing'}`}
+            {row.trigger?.latency_s != null && ` · trigger ${row.trigger.latency_s} s after the fault`}
+            {!row.ok && row.error && ` · ${row.error}`}
+          </span>
+        </div>
+      ))}
+      {runs === null && <p className="ai-check-detail">Loading…</p>}
     </section>
   )
 }

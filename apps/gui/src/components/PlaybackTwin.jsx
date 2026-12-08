@@ -8,7 +8,7 @@ import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
 import ChartFocus from './ChartFocus.jsx'
 import ProcessFigure from './ProcessFigure.jsx'
 import { isShadowed } from '../chartSpec.js'
-import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFred, startLive } from '../liveTwin.js'
+import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFaultNow, startFred, startLive } from '../liveTwin.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
 import { faultLabel, useFaults } from '../faults.js'
 import { fetchTwinVersion } from '../twinVersion.js'
@@ -36,6 +36,9 @@ const RUN_INPUTS = new Set(CHANGEABLE.map(([key]) => key))
 const FLUSH_MS = 250
 const APPLY_DELAY_MS = 500 // debounce before sending edits
 const FRED_KEY = 'fredTarget'
+const VIA_KEY = 'fredVia' // 'ip': straight to the Pi (or a session CSV) · 'mcp': through ORION, read-only
+const DEVICE_KEY = 'fredDevice'
+const stored = (key, fallback = '') => { try { return localStorage.getItem(key) || fallback } catch { return fallback } }
 const SETUP_KEY = 'playback-twin-setup'
 
 // "host", "host:port" or a session CSV path to replay
@@ -699,8 +702,9 @@ function FiberPhase({ data, canLabel, note, onPhase }) {
 const FAULT_STATUS = { queued: 'Queued', active: 'Active', done: 'Done', cancelled: 'Cancelled' }
 const mmss = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '—')
 
-function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy, now, onSend, onCancel }) {
+function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy, now, onSend, onCancel, onNow }) {
   const [kind, setKind] = useState('')
+  const [minutes, setMinutes] = useState('')
   const [inTwin, setInTwin] = useState(true)
   const [physical, setPhysical] = useState(true)
   const catalog = useFaults()
@@ -708,9 +712,11 @@ function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy,
   const physicalOk = canPhysical && item?.physical
   const physicalOff = !canPhysical ? physicalWhy : !item ? 'Pick a failure to enable the physical FrED' : !item.physical ? 'This failure exists only in the twin' : ''
   const options = catalog.map((f) => [f.id, `${f.group} · ${f.label}${f.physical || twinOnly ? '' : ' (twin only)'}`])
+  const mins = minutes.trim() === '' ? null : Number(minutes.replace(',', '.'))
+  const durationBad = mins !== null && !(mins > 0 && mins <= 60)
   const send = () => {
-    if (!kind) return
-    onSend(kind, { twin: inTwin || !physicalOk || !physical, physical: Boolean(physicalOk && physical) })
+    if (!kind || durationBad) return
+    onSend(kind, { twin: inTwin || !physicalOk || !physical, physical: Boolean(physicalOk && physical), duration_s: mins ? Math.round(mins * 60) : null })
   }
   return (
     <section className="gui-block failure-panel">
@@ -719,6 +725,10 @@ function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy,
       </div>
       <div className="gui-row">
         <Pick label="Failure" value={kind} options={options} onChange={setKind} width="100%" placeholder="Select" />
+      </div>
+      <div className="gui-row">
+        <Num label="Duration" unit="min" value={minutes} onChange={setMinutes} width="140px" title="Empty: random 2–4 min. Up to 60 min." />
+        {durationBad && <span className="refresh-error">Between 0 and 60 min</span>}
       </div>
       {!twinOnly && (
         <>
@@ -732,8 +742,8 @@ function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy,
         </>
       )}
       <div className="gui-row">
-        <button type="button" className="playback-pill active" disabled={!kind} onClick={send}>Send failure</button>
-        <span className="gui-label">Starts 10–20 s after sending, lasts 2–4 min (random). Labelled by itself.</span>
+        <button type="button" className="playback-pill active" disabled={!kind || durationBad} onClick={send}>Send failure</button>
+        <span className="gui-label">Starts 10–20 s after sending, lasts {mins && !durationBad ? `${mins} min` : '2–4 min (random)'}. Labelled by itself.</span>
       </div>
       {note && <p className={note.ok ? 'gui-label' : 'refresh-error'}>{note.text}</p>}
       {queue.length > 0 && (
@@ -745,12 +755,16 @@ function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy,
                 <strong>{f.label}</strong>
                 <span className="gui-label">
                   {[f.twin && 'twin', f.physical && 'physical FrED'].filter(Boolean).join(' + ')}
-                  {f.status === 'queued' && ' · starts at a random moment'}
+                  {f.status === 'queued' && (f.now ? ' · starts now' : ' · starts at a random moment')}
+                  {f.status === 'queued' && f.fixed && f.duration_s && ` · lasts ${mmss(f.duration_s)}`}
                   {f.status === 'active' && ` · since ${mmss(f.start_t)} · ${mmss(now - f.start_t)} elapsed`}
                   {f.status === 'done' && ` · ${mmss(f.start_t)} → ${mmss(f.end_t)} (${mmss(f.end_t - f.start_t)})`}
                   {f.note ? ` · ${f.note}` : ''}
                 </span>
               </span>
+              {f.status === 'queued' && !f.now && (
+                <button type="button" className="playback-pill" title="Skip the random wait (goes next if another failure is active)" onClick={() => onNow(f.id)}>Send now</button>
+              )}
               {(f.status === 'queued' || f.status === 'active') && (
                 <button type="button" className="icon-btn" aria-label={f.status === 'active' ? 'End this failure now' : 'Cancel this failure'} title={f.status === 'active' ? 'End now' : 'Cancel'} onClick={() => onCancel(f.id)}>×</button>
               )}
@@ -1005,7 +1019,29 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState('')
   const [cut, setCut] = useState({ t0: 0, t1: 600, head: 0 })
-  const [fredTarget, setFredTarget] = useState(() => { try { return localStorage.getItem(FRED_KEY) || '' } catch { return '' } })
+  const [fredTarget, setFredTarget] = useState(() => stored(FRED_KEY))
+  const [via, setVia] = useState(() => stored(VIA_KEY, 'ip'))
+  const [fredDevice, setFredDevice] = useState(() => stored(DEVICE_KEY))
+  const [devices, setDevices] = useState({ loading: false, list: null, error: '' })
+  const [linkVia, setLinkVia] = useState('ip') // how the connected FrED was reached
+  const readOnly = linkVia === 'mcp'
+  const loadDevices = async () => {
+    setDevices({ loading: true, list: null, error: '' })
+    try {
+      const body = await (await fetch('/api/orion/devices')).json()
+      if (!body.ok) throw new Error(/orion login|session/i.test(body.error || '') ? 'Not signed in to ORION: use Sign in for MCP at the top left.' : body.error)
+      setDevices({ loading: false, list: body.devices, error: '' })
+      if (!fredDevice && body.devices.length) setFredDevice((body.devices.find((d) => d.connected) || body.devices[0]).id)
+    } catch (e) {
+      setDevices({ loading: false, list: null, error: e.message || String(e) })
+    }
+  }
+  const pickVia = (next) => {
+    setVia(next)
+    try { localStorage.setItem(VIA_KEY, next) } catch { /* storage unavailable */ }
+    if (next === 'mcp' && !devices.list && !devices.loading) loadDevices()
+  }
+  useEffect(() => { if (via === 'mcp') loadDevices() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [fredOn, setFredOn] = useState(false)
   const [fredMode, setFredMode] = useState('watch') // 'watch' | 'control'
   // The tab bar shows Physical Device and Compare only while the FrED is connected
@@ -1019,6 +1055,16 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const [faultQueue, setFaultQueue] = useState([])
   const [faultNote, setFaultNote] = useState(null)
   const [dockOpen, setDockOpen] = useState(true)
+  // The sidebar's foot (IP / MCP) as tall as the timeline dock beside it, so both start at the same line
+  const dockRef = useRef(null)
+  const [dockHeight, setDockHeight] = useState(0)
+  useEffect(() => {
+    const dock = dockRef.current
+    if (!dock || typeof ResizeObserver === 'undefined') return undefined
+    const observer = new ResizeObserver(() => setDockHeight(dock.offsetHeight))
+    observer.observe(dock)
+    return () => observer.disconnect()
+  }, [])
   const [setupOpen, setSetupOpen] = useState(() => { try { return localStorage.getItem(SETUP_KEY) !== 'collapsed' } catch { return true } })
   const toggleSetup = () => {
     const next = !setupOpen
@@ -1293,9 +1339,11 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
 
   const connectFred = async () => {
     if (liveRef.current) clearTwin()
-    const request = fredRequest(fredTarget)
-    if (!request.host && !request.replay) { setError('Type the IP of the FrED (Raspberry Pi) or the path of a session CSV'); return }
-    try { localStorage.setItem(FRED_KEY, fredTarget.trim()) } catch { /* storage unavailable */ }
+    const request = via === 'mcp' ? { saiph: fredDevice.trim() } : fredRequest(fredTarget)
+    if (via === 'mcp' && !request.saiph) { setError('Pick the FrED of your ORION account to follow'); return }
+    if (via !== 'mcp' && !request.host && !request.replay) { setError('Type the IP of the FrED (Raspberry Pi) or the path of a session CSV'); return }
+    try { localStorage.setItem(via === 'mcp' ? DEVICE_KEY : FRED_KEY, via === 'mcp' ? request.saiph : fredTarget.trim()) } catch { /* storage unavailable */ }
+    setLinkVia(via)
     setError('')
     setRunning(true)
     setFredOn(true)
@@ -1349,6 +1397,11 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     lastAsk.current = 'fault'
     setFaultNote(null)
     fredFault(run.id, kind, targets).catch((e) => setFaultNote({ ok: false, text: e.message }))
+  }
+
+  const nowFault = (faultId) => {
+    const run = liveRef.current
+    if (run) startFaultNow(run.id, faultId).catch((e) => setFaultNote({ ok: false, text: e.message }))
   }
 
   const endFault = (faultId) => {
@@ -1443,7 +1496,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       )}
       </div>
       {chartView !== 'figure' && <TwinReadout data={data} idx={statusIdx} fred={fredOn} />}
-      <footer className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`}>
+      <footer ref={dockRef} className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`}>
         <RangeCutter
           min={tMin}
           max={tMax}
@@ -1511,19 +1564,20 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               queue={faultQueue}
               note={faultNote}
               twinOnly={!fredOn}
-              canPhysical={fredOn && fredMode === 'control' && !fredRequest(fredTarget).replay}
-              physicalWhy={fredRequest(fredTarget).replay ? 'Only with the real FrED, not a replayed CSV' : 'Switch to Control to inject failures in the real FrED'}
+              canPhysical={fredOn && !readOnly && fredMode === 'control' && !fredRequest(fredTarget).replay}
+              physicalWhy={readOnly ? 'Over MCP the twin only watches the FrED' : fredRequest(fredTarget).replay ? 'Only with the real FrED, not a replayed CSV' : 'Switch to Control to inject failures in the real FrED'}
               now={data?.t?.length ? data.t[data.t.length - 1] : 0}
               onSend={sendFault}
               onCancel={endFault}
+              onNow={nowFault}
             />
           )}
           {shownSide === 'failure' && !(fredOn || running || paused) && (
             <section className="gui-block"><p className="gui-label">Run the twin, or connect to the FrED, to send failures.</p></section>
           )}
           {shownSide === 'observer' && <Observer data={data} idx={statusIdx} />}
-          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel note={phaseNote} onPhase={sendPhase} />}
-          {fredOn && shownSide === 'real' && fredMode === 'control' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
+          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel={!readOnly} note={phaseNote} onPhase={sendPhase} />}
+          {fredOn && !readOnly && shownSide === 'real' && fredMode === 'control' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
           {fredOn && (shownSide === 'real' || shownSide === 'twin') && (
             <FredControls data={data} idx={statusIdx} target={fredTarget} view={shownSide === 'twin' ? 'twin' : chartView === 'compare' ? 'compare' : 'real'} />
           )}
@@ -1616,9 +1670,20 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           </Block>
             </div>
           )}
-          <div className="side-foot">
+          <div className="side-foot" style={dockHeight ? { minHeight: dockHeight } : undefined}>
             {error && <p className="refresh-error">{error}</p>}
             {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
+            {!fredOn && (
+              <div className="view-tabs side-via" role="tablist" aria-label="How to reach the FrED">
+                {[['ip', 'IP', 'Straight to the Raspberry Pi of the FrED on this network (or a session CSV): watch and control'],
+                  ['mcp', 'MCP', 'Through your ORION account (Saiph protocol), from anywhere: watch only']].map(([id, label, title]) => (
+                  <button key={id} type="button" role="tab" aria-selected={via === id} className={via === id ? 'on' : ''} title={title} onClick={() => pickVia(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!fredOn && via === 'mcp' && devices.error && <p className="refresh-error">{devices.error}</p>}
             <div className="side-connect">
               <button
                 type="button"
@@ -1635,9 +1700,11 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               </button>
               {fredOn ? (
                 <>
-                  <span className="gui-label side-target" title={fredTarget}>FrED · {shortTarget(fredTarget)}</span>
+                  <span className="gui-label side-target" title={readOnly ? fredDevice : fredTarget}>
+                    FrED · {readOnly ? `${fredDevice} over MCP` : shortTarget(fredTarget)}
+                  </span>
                   <span className="fred-mode" role="group" aria-label="Watch or control the FrED">
-                    {[['watch', 'Watch'], ['control', 'Control']].map(([id, name]) => (
+                    {(readOnly ? [['watch', 'Watch']] : [['watch', 'Watch'], ['control', 'Control']]).map(([id, name]) => (
                       <button
                         key={id}
                         type="button"
@@ -1650,6 +1717,24 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
                       </button>
                     ))}
                   </span>
+                </>
+              ) : via === 'mcp' ? (
+                <>
+                  {devices.list?.length ? (
+                    <select className="field-input setup-target" value={fredDevice} aria-label="FrED of your ORION account" onChange={(e) => setFredDevice(e.target.value)}>
+                      {devices.list.map((d) => <option key={d.id} value={d.id}>{d.id} · {d.where}{d.connected ? '' : ' (offline)'}</option>)}
+                    </select>
+                  ) : (
+                    <input
+                      className="field-input setup-target"
+                      value={fredDevice}
+                      placeholder={devices.loading ? 'Looking for FrEDs in ORION…' : 'ORION device id, e.g. fred3-lab-1'}
+                      aria-label="ORION device id"
+                      onChange={(e) => setFredDevice(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !running) connectFred() }}
+                    />
+                  )}
+                  <button type="button" className="icon-btn" title="Look for FrEDs again" aria-label="Look for FrEDs again" disabled={devices.loading} onClick={loadDevices}>↻</button>
                 </>
               ) : (
                 <input

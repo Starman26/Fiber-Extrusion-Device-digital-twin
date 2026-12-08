@@ -1,0 +1,103 @@
+{
+  "name": "new workflow",
+  "version": 1,
+  "machine": "fred3",
+  "agent": {
+    "provider": "fake",
+    "model": ""
+  },
+  "steps": [
+    {
+      "type": "connect",
+      "host": "127.0.0.1",
+      "port": 5555,
+      "permit": {
+        "control": true,
+        "faults": true
+      }
+    },
+    {
+      "type": "set",
+      "values": {
+        "target_temperature_C": 100,
+        "motor_setpoint_rpm": 40,
+        "fan_duty_pct": 40
+      }
+    },
+    {
+      "type": "loops",
+      "on": [
+        "fans",
+        "temperature",
+        "spooler"
+      ],
+      "max_s": 900
+    },
+    {
+      "type": "wait",
+      "until": {
+        "column": "temperature_filtered_C",
+        "min": 92
+      },
+      "max_s": 300
+    },
+    {
+      "type": "loops",
+      "on": [
+        "extruder"
+      ],
+      "max_s": 900
+    },
+    {
+      "type": "phase",
+      "phase": "extrusion_ok",
+      "note": "workflow"
+    },
+    {
+      "type": "inject",
+      "fault": "feed_slip",
+      "after_s": 20,
+      "jitter_s": 10,
+      "duration_s": 90,
+      "twin": true,
+      "physical": true
+    },
+    {
+      "type": "trigger",
+      "after_fault_s": 30,
+      "anomaly": {
+        "column": "innovation_mm",
+        "threshold": 0.05,
+        "hold_s": 5
+      },
+      "timeout_s": 300
+    },
+    {
+      "type": "agent",
+      "message": "Something failed on the FrED in the last minute. Identify which fault it is and propose one corrective action.",
+      "info": [
+        "telemetry_window",
+        "twin_residuals",
+        "fault_catalog",
+        "machine_info",
+        "inputs"
+      ],
+      "window_s": 60
+    },
+    {
+      "type": "act",
+      "mode": "propose",
+      "allowed": [
+        "motor_setpoint_rpm",
+        "extrusion_motor_rpm"
+      ]
+    },
+    {
+      "type": "evaluate"
+    },
+    {
+      "type": "disconnect",
+      "stop_machine": true
+    }
+  ]
+}

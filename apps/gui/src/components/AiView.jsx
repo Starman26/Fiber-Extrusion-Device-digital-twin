@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { postJson, refreshSession, useOrionSession } from '../orionSession.js'
-import Workflows from './Workflows.jsx'
+import Workflows, { PastRuns } from './Workflows.jsx'
 
 function formatWhen(value) {
   const date = new Date(value)
@@ -241,7 +241,6 @@ const TAB_KEY = 'ai-tab'
 
 const TABS = [
   { id: 'workflows', label: 'Workflows' },
-  { id: 'ml', label: 'ML' },
   { id: 'results', label: 'Results' },
 ]
 
@@ -298,7 +297,7 @@ export default function AiView() {
       <aside className={`ai-side${sideOpen ? '' : ' collapsed'}`} aria-label="AI providers">
         {!sideOpen && (
           <button type="button" className="ai-rail" aria-expanded={false} aria-label="Expand sidebar" title="Expand sidebar" onClick={toggleSide}>
-            <Chevron />
+            <Chevron back />
             <span>AI providers</span>
           </button>
         )}
@@ -306,7 +305,7 @@ export default function AiView() {
           <div className="ai-heading-row">
             <h2 className="ai-heading">AI providers <span className="ai-muted">{providers ? `${loaded} of ${providers.length} loaded` : ''}</span></h2>
             <button type="button" className="ai-fold" aria-expanded={true} aria-label="Collapse sidebar" title="Collapse sidebar" onClick={toggleSide}>
-              <Chevron back />
+              <Chevron />
             </button>
           </div>
           {providers === null && <p className="ai-check-detail">Loading…</p>}
@@ -329,18 +328,7 @@ export default function AiView() {
        {tab === 'workflows' && <Workflows providers={providers} />}
        {tab !== 'workflows' && (
        <div className="ai-column">
-        {tab === 'ml' && (
-          <section className="ai-section">
-            <h2 className="ai-heading">ML</h2>
-            <p className="ai-check-detail">Nothing here yet.</p>
-          </section>
-        )}
-        {tab === 'results' && (
-          <section className="ai-section">
-            <h2 className="ai-heading">Results</h2>
-            <p className="ai-check-detail">No results yet.</p>
-          </section>
-        )}
+        {tab === 'results' && <PastRuns />}
        </div>
        )}
       </div>

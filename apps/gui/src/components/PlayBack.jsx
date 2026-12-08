@@ -23,11 +23,11 @@ import { parseSessionCsv } from '../sessionCsv.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
 
 const TWIN_TABS = [
+  { id: 'figure', label: 'Figure' },
   { id: 'real', label: 'Physical Device' },
   { id: 'twin', label: 'Digital Twin' },
   { id: 'failure', label: 'Failure' },
   { id: 'compare', label: 'Compare' },
-  { id: 'figure', label: 'Figure' },
 ]
 
 const PANES = [
@@ -554,7 +554,7 @@ export default function PlayBack() {
   const [twinCodeSlot, setTwinCodeSlot] = useState(null)
   const [twinRangeSlot, setTwinRangeSlot] = useState(null)
   const [mapOpened, setMapOpened] = useState(false)
-  const [twinView, setTwinView] = useState('twin')
+  const [twinView, setTwinView] = useState('figure')
   // Physical Device and Compare need data from the FrED: shown only while the twin is connected to it
   const [fredOn, setFredOn] = useState(false)
   const FRED_ONLY = ['real', 'compare']

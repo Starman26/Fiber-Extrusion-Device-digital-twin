@@ -23,9 +23,12 @@ export const actuateFred = (id, set) => liveCommand(id, { cmd: 'actuate', set })
 // phase: extrusion_ok | fiber_broke | insufficient_material | other | waiting. Reply: {phase_ack} or {refused}
 export const fredPhase = (id, phase, note = '') => liveCommand(id, { cmd: 'phase', phase, note })
 
-// Faults from twin/faults/catalog.py. Start 10-20 s after queueing, last 2-4 min. Queue event: {faults: [...]}
-export const fredFault = (id, kind, { twin = true, physical = false } = {}) => liveCommand(id, { cmd: 'fault', kind, twin, physical })
-export const cancelFault = (id, faultId) => liveCommand(id, { cmd: 'fault_cancel', id: faultId })
+// Faults from twin/faults/catalog.py. Start 10-20 s after queueing, last duration_s (default random 2-4 min). Queue event: {faults: [...]}
+export const fredFault = (id, kind, { twin = true, physical = false, duration_s = null } = {}) =>
+  liveCommand(id, { cmd: 'fault', kind, twin, physical, ...(duration_s ? { duration_s } : {}) })
+export const cancelFault = (id, faultId) => liveCommand(id, { cmd: 'fault_cancel', fault_id: faultId })   // not "id": that is the run
+// A queued fault skips its random wait (it goes next if another one is active)
+export const startFaultNow = (id, faultId) => liveCommand(id, { cmd: 'fault_now', fault_id: faultId })
 
 // Run CSVs in outputs/
 export const runFileText = async (name) => {

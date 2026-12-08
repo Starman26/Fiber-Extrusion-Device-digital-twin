@@ -160,6 +160,7 @@ const fredArgs = (root, request, file) => {
   const script = path.join(root, 'apps', 'scripts', 'shadow_twin.py')
   const args = ['-u', script, '--save', path.join(root, 'outputs', file)]
   if (request.replay) args.push('--replay', String(request.replay), '--speed', String(Number(request.speed) || 1))
+  else if (request.saiph) args.push('--saiph', String(request.saiph))
   else args.push('--host', String(request.host), '--port', String(Number(request.port) || 5555))
   return args
 }
@@ -353,6 +354,7 @@ async function dispatchAi(route, req, res, root) {
   if (route === '/api/orion/send-code' && post) { send(200, await runJson(python, sessionScript, 'send-code', await readJson(req), root)); return true }
   if (route === '/api/orion/verify' && post) { send(200, await runJson(python, sessionScript, 'verify', await readJson(req), root)); return true }
   if (route === '/api/orion/sign-out' && post) { send(200, await runJson(python, sessionScript, 'sign-out', null, root)); return true }
+  if (route === '/api/orion/devices') { send(200, await runJson(python, sessionScript, 'devices', null, root)); return true }
   if (route === '/api/ai/mcp') { send(200, await checkMcp()); return true }
   if (route === '/api/ai/repo') { send(200, await checkRepo(root)); return true }
   if (route === '/api/ai/keys' && !post) { send(200, await runJson(python, keysScript, 'status', null, root)); return true }
@@ -711,7 +713,7 @@ async function dispatch(url, req, res, options) {
     const body = await readBody(req)
     let request = {}
     try { request = JSON.parse(body || '{}') } catch { request = {} }
-    if (request.kind === 'fred' && !request.host && !request.replay) {
+    if (request.kind === 'fred' && !request.host && !request.replay && !request.saiph) {
       res.statusCode = 400
       res.end(JSON.stringify({ ok: false, error: 'type the IP of the FrED (Raspberry Pi) or the path of a session CSV' }))
       return
@@ -723,7 +725,8 @@ async function dispatch(url, req, res, options) {
       if (fs.existsSync(path.join(root, 'outputs', file))) file = `shadow_${localStamp()}_${id}.csv`
     }
     const args = request.kind === 'fred' ? fredArgs(root, request, file) : ['-u', liveScript]
-    const child = track(spawn(python, args, { cwd: root, windowsHide: true, env: pyEnv() }))
+    // over MCP the rows come through ORION: the Python that has orion-bridge runs the twin
+    const child = track(spawn(request.saiph ? findOrion().python : python, args, { cwd: root, windowsHide: true, env: pyEnv() }))
     const run = { child, lines: [], clients: new Set(), done: false, file }
     live.set(id, run)
     let buffer = ''

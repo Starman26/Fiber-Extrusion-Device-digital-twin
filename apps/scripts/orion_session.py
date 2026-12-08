@@ -7,12 +7,16 @@ Writes the same ~/.orion/credentials.json that `orion login` writes, so
     python apps/scripts/orion_session.py send-code    < {"email": "..."}
     python apps/scripts/orion_session.py verify       < {"email": "...", "code": "123456"}
     python apps/scripts/orion_session.py sign-out
+    python apps/scripts/orion_session.py devices      FrEDs of your account, for the twin to follow over MCP
 
 Prints one JSON object on stdout.
 """
 import contextlib
 import json
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
 def _session(creds):
@@ -92,6 +96,11 @@ def sign_out():
     return {"ok": True, "signed_in": False}
 
 
+def fred_devices():
+    from twin.saiph import devices
+    return {"ok": True, "devices": [{"id": did, "where": where, "connected": connected} for did, where, connected in devices()]}
+
+
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else "status"
     request = {}
@@ -105,7 +114,8 @@ def main():
             result = {"ok": False, "error": "orion-bridge is not installed in this Python (pip install orion-bridge)."}
         else:
             commands = {"status": lambda: status(), "sign-out": lambda: sign_out(),
-                        "send-code": lambda: send_code(request), "verify": lambda: verify(request)}
+                        "send-code": lambda: send_code(request), "verify": lambda: verify(request),
+                        "devices": lambda: fred_devices()}
             run = commands.get(command)
             try:
                 result = run() if run else {"ok": False, "error": "unknown command %r" % command}

@@ -77,17 +77,21 @@
   .muted { color: #647089; }
   [hidden] { display: none !important; }
   /* loop overview: an open canvas like the block diagram (wheel zooms, drag moves, double-click fits) */
-  #loop { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; cursor: grab; touch-action: none; }
-  #loop[hidden] { display: none; }
-  #loop.panning { cursor: grabbing; }
-  #diagram { position: absolute; left: 0; top: 0; width: 1320px; height: 800px; transform-origin: 0 0; }
-  #diagram svg { z-index: 1; }
-  #diagram path.lwire { fill: none; stroke: #7b8597; stroke-width: 1.4; opacity: .85; display: inline; }
-  #diagram path.lwire.aux { opacity: .45; }
-  #diagram.sel path.lwire { opacity: .08; }
-  #diagram.sel path.lwire.up { stroke: #4d6879; stroke-width: 1.8; opacity: 1; }
-  #diagram.sel path.lwire.down { stroke: #e0b39c; stroke-width: 2.2; opacity: 1; }
-  #diagram.sel .tag:not(.on) { opacity: .3; }
+  #loop, #link { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; cursor: grab; touch-action: none; }
+  #loop[hidden], #link[hidden] { display: none; }
+  #loop.panning, #link.panning { cursor: grabbing; }
+  .board { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .board svg { z-index: 1; }
+  .board path.lwire { fill: none; stroke: #7b8597; stroke-width: 1.4; opacity: .85; display: inline; }
+  .board path.lwire.aux { opacity: .45; }
+  .board.sel path.lwire { opacity: .08; }
+  .board.sel path.lwire.up { stroke: #4d6879; stroke-width: 1.8; opacity: 1; }
+  .board.sel path.lwire.down { stroke: #e0b39c; stroke-width: 2.2; opacity: 1; }
+  .board.sel .tag:not(.on) { opacity: .3; }
+  /* what the layer of each view is: top left of the view, over the canvas */
+  .layer-note { position: absolute; z-index: 4; left: 16px; top: 10px; max-width: 640px; margin: 0; padding: 4px 8px; border-radius: 2px; background: rgba(255, 255, 255, .92); color: #4a4a50; font-size: 12px; line-height: 1.45; pointer-events: none; }
+  .layer-note b { font-weight: 600; color: #1a1a1a; }
+  main > .layer-note { position: sticky; left: 16px; display: block; margin: 8px 16px 4px; }
   .layer { position: absolute; border: 1px dashed #e4e4e7; border-radius: 2px; background: #fafafa; }
   .layer span { position: absolute; top: -22px; left: 0; color: #647089; font-size: 11px; text-transform: uppercase; letter-spacing: .02em; white-space: nowrap; }
   .box { position: absolute; z-index: 2; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #c4c4c9; border-radius: 2px; background: #fff; font-size: 12px; cursor: pointer; outline: none; }
@@ -107,7 +111,7 @@
   /* block diagram: the same look as dtm studio's Graph card (digital_twin_modeler/studio_app/index.html) */
   #blocks { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #fff; }
   #blocks[hidden] { display: none; }
-  #projectNote { position: absolute; z-index: 3; left: 16px; top: 10px; margin: 0; font-size: 12px; color: #6b6b70; }
+  #projectNote { position: absolute; z-index: 5; left: 16px; top: 10px; background: #fff; margin: 0; font-size: 12px; color: #6b6b70; }
   #projectName { font-size: 12px; color: #6b6b70; }
   /* the graph fills the view: wheel or pinch zooms around the pointer, dragging the background moves it */
   #blockDiagram { position: absolute; inset: 0; cursor: grab; touch-action: none; }
@@ -196,7 +200,7 @@ input[type='text'] {
   <input type="text" class="maponly" id="find" placeholder="Search variable… (Enter)">
   <button class="maponly" id="clear">Clear selection</button>
   </div>
-  <span class="tabs"><button type="button" id="tabLoop">Loop overview</button><button type="button" id="tabBlocks">Block diagram</button><button type="button" id="tabMap" class="on">Variable map</button></span>
+  <span class="tabs"><button type="button" id="tabLink" title="Layer 1: how the physical FrED and its twin are connected">1 · Connection</button><button type="button" id="tabBlocks" title="Layer 2: the blocks of the digital twin">2 · Twin model</button><button type="button" id="tabLoop" title="Layer 3: the loop that closes between the FrED and its twin">3 · Control loop</button><button type="button" id="tabMap" class="on" title="Layer 4: every variable, from the machine to the twin's outputs">4 · Variables</button></span>
   <div class="side end">
   <span class="app-actions" hidden>
     <button type="button" id="appCode" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13"/></svg>Code editor</button>
@@ -204,8 +208,20 @@ input[type='text'] {
   </span>
   </div>
 </header>
-<main><div id="canvas"></div></main>
-<section id="loop" hidden><div id="diagram"></div>
+<main><p class="layer-note"><b>Layer 4 · Variables</b></p><div id="canvas"></div></main>
+<section id="link" hidden><p class="layer-note"><b>Layer 1 · Connection</b></p>
+  <div id="linkDiagram" class="board"></div>
+  <div class="blegend">
+    <span><i style="color:#7b8597"></i>rows</span>
+    <span><i class="late" style="color:#7b8597"></i>commands back to the machine</span>
+    <span><i style="color:#7b8597; border-top-style: dotted"></i>instead of the live machine</span>
+    <span><i style="color:#4d6879"></i>into the selected box</span>
+    <span><i style="color:#e0b39c"></i>out of it</span>
+    <span>· wheel to zoom, drag to move, double-click to fit</span>
+  </div>
+</section>
+<section id="loop" hidden><p class="layer-note"><b>Layer 3 · Control loop</b></p>
+  <div id="diagram" class="board"></div>
   <div class="blegend">
     <span><i style="color:#7b8597"></i>observer loop</span>
     <span><i class="late" style="color:#7b8597"></i>from the twin or the inputs</span>
@@ -215,7 +231,7 @@ input[type='text'] {
     <span>· wheel to zoom, drag to move, double-click to fit</span>
   </div>
 </section>
-<section id="blocks" hidden><p id="projectNote" class="note" hidden></p>
+<section id="blocks" hidden><p class="layer-note"><b>Layer 2 · Twin model</b></p><p id="projectNote" class="note" hidden></p>
   <div id="blockDiagram"></div>
   <aside id="blockDetail"></aside>
   <div class="blegend">
@@ -567,39 +583,132 @@ function panCanvas(host, { apply, bounds, skip }) {
   return c
 }
 
-// ---------------------------------------------------------------- loop overview (same look as the block diagram)
-const loopView = document.getElementById('loop'), diagram = document.getElementById('diagram')
-const LOOP_W = 1320, LOOP_H = 800
-const loopCanvas = panCanvas(loopView, {
-  apply: v => { diagram.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})` },
-  bounds: () => ({ x: 10, y: 10, width: LOOP_W - 10, height: LOOP_H - 10 }),
+// ---------------------------------------------------------------- open boards: boxes on layers joined by labelled wires
+// (Connection and Control loop views, same look as the block diagram). dy moves the whole drawing down.
+function board(host, width, height, state, dy = 0) {
+  host.textContent = ''
+  host.style.width = width + 'px'; host.style.height = height + 'px'
+  state.boxes = {}; state.wires = []
+  const place = (e, x, y, w, h) => { Object.assign(e.style, { left: x + 'px', top: y + dy + 'px', width: w + 'px', height: h ? h + 'px' : '' }); host.append(e); return e }
+  const layer = (title, x, y, w, h) => place(el('div', { class: 'layer' }, el('span', {}, title)), x, y, w, h)
+  const box = (key, x, y, w, h, title, kids) => {
+    const e = place(el('div', { class: 'box', tabindex: 0, role: 'button', 'aria-label': title }, el('h3', {}, title), el('div', { class: 'body' }, ...kids)), x, y, w, h)
+    const pick = () => { state.selected = state.selected === key ? null : key; paintBoard(host, state) }
+    e.addEventListener('click', pick)
+    e.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick() } })
+    state.boxes[key] = e
+  }
+  const line = (t, cls = 'line') => el('div', { class: cls }, t)
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg')
+  svg.setAttribute('width', width); svg.setAttribute('height', height)
+  const marker = 'arrow' + host.id
+  svg.innerHTML = `<defs><marker id="${marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><polygon points="0,0 10,5 0,10" fill="context-stroke"/></marker></defs>`
+  // straight when it runs along one axis, a curve when it turns
+  const wire = (from, to, points, kind, label, lx, ly) => {
+    const pts = points.map(([x, y]) => [x, y + dy])
+    const [p0, p1] = [pts[0], pts[pts.length - 1]]
+    const p = document.createElementNS(NS, 'path')
+    p.setAttribute('class', 'lwire' + (kind === 'main' || kind === 'dash' ? '' : ' aux'))
+    p.setAttribute('d', pts.length === 4 ? `M${p0} C${pts[1]} ${pts[2]} ${p1}` : `M${p0} L${p1}`)
+    if (kind === 'dash' || kind === 'auxdash') p.style.strokeDasharray = '6 4'
+    if (kind === 'dot') p.style.strokeDasharray = '2 4'
+    p.setAttribute('marker-end', `url(#${marker})`)
+    const title = document.createElementNS(NS, 'title')
+    title.textContent = label
+    p.append(title)
+    svg.append(p)
+    const tag = el('div', { class: 'tag' }, label)
+    tag.style.left = lx + 'px'; tag.style.top = ly + dy + 'px'
+    host.append(tag)
+    state.wires.push({ path: p, tag, from, to })
+  }
+  const done = () => { host.prepend(svg); paintBoard(host, state) }
+  return { layer, box, line, wire, done }
+}
+
+// Selection: the wires into the selected box in blue, out of it in salmon, the rest faded (as in the block diagram)
+function paintBoard(host, state) {
+  if (state.selected && !state.boxes[state.selected]) state.selected = null
+  host.classList.toggle('sel', !!state.selected)
+  for (const [key, e] of Object.entries(state.boxes)) e.classList.toggle('selected', key === state.selected)
+  for (const w of state.wires) {
+    w.path.classList.toggle('up', w.to === state.selected)
+    w.path.classList.toggle('down', w.from === state.selected)
+    w.tag.classList.toggle('on', w.to === state.selected || w.from === state.selected)
+  }
+}
+
+const boardCanvas = (view, host, width, height) => panCanvas(view, {
+  apply: v => { host.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})` },
+  bounds: () => ({ x: 10, y: 10, width: width - 10, height: height - 10 }),
   skip: t => !!t.closest('.box, .blegend'),
 })
-let loopSelected = null, loopWires = []
+
+// ---------------------------------------------------------------- layer 1 · connection between the FrED and its twin
+const linkView = document.getElementById('link'), linkDiagram = document.getElementById('linkDiagram')
+const LINK_W = 1360, LINK_H = 820
+const linkCanvas = boardCanvas(linkView, linkDiagram, LINK_W, LINK_H)
+const linkState = { selected: null, boxes: {}, wires: [] }
+
+function renderLink() {
+  const { layer, box, line, wire, done } = board(linkDiagram, LINK_W, LINK_H, linkState, 40)
+  layer('Physical layer · FrED 3.0', 20, 40, 340, 720)
+  layer('Link · how the rows travel', 500, 40, 360, 720)
+  layer('Digital twin layer · this computer', 1000, 40, 340, 720)
+
+  box('esp32', 40, 70, 300, 130, 'ESP32 firmware', [line('heater, spooler, extruder and fan loops'), line('STATUS packet over USB serial every 100 ms', 'small')])
+  box('pi', 40, 270, 300, 190, 'Raspberry Pi · FrED 3.0 GUI', [line('recorder.py: one row 10 times a second'), line('camera_measure.py: diameter from the camera', 'small'),
+    line('ig_sensor.py: Keyence IG-028 through a Teensy', 'small'), line('saved as session_<stamp>.csv', 'small')])
+  box('linkpi', 40, 540, 300, 190, 'Twin link · twin/link.py', [line('TCP server on port 5555, one JSON line per message'), line('sends {meta} once, then every {row}', 'small'),
+    line('takes set · phase · fault · stop, answers ack or refused', 'small'), line('commands only from allowed PCs, with control or fault injection permitted on the FrED', 'small')])
+
+  box('ip', 520, 70, 320, 170, 'By IP · same network', [line('the PC opens <pi-ip>:5555 itself'), line('watch and control: setpoints, phases, failures', 'small'),
+    line('Connect bar → IP', 'small')])
+  box('mcp', 520, 320, 320, 210, 'By MCP · ORION (Saiph protocol)', [line('orion-bridge-fred3 on the Pi reads the link'), line('ORION relays the rows: POST /api/devices/{id}/rows + WebSocket', 'small'),
+    line('twin/saiph.py reads them on this PC, from anywhere', 'small'), line('watch only · needs Sign in for MCP', 'small'), line('Connect bar → MCP', 'small')])
+  box('replay', 520, 610, 320, 120, 'Session CSV · replay', [line('a saved session_<stamp>.csv played as if live'), line('Connect bar → IP, with the path of the CSV', 'small')])
+
+  box('shadow', 1020, 70, 300, 300, 'Shadow twin · twin/shadow.py', [line('one row in → twin inputs (sync.py)'), line('free twin and synced twin step together', 'small'),
+    line('row out with the device columns plus *_twin and *_sync', 'small'), line('saved as outputs/shadow_<stamp>.csv', 'small'),
+    line('dtm shadow --host · --saiph · --replay', 'small')])
+  box('app', 1020, 470, 300, 260, 'App · Digital Twin tab', [line('live rows over server-sent events'), line('views: Figure, Physical, Twin, Failure, Compare', 'small'),
+    line('Watch / Control, failures, fiber phase', 'small'), line('commands to the shadow twin on its stdin', 'small')])
+
+  wire('esp32', 'pi', [[150, 200], [150, 270]], 'main', 'STATUS, 10 Hz', 150, 235)
+  wire('pi', 'esp32', [[250, 270], [250, 200]], 'dash', 'commands', 250, 235)
+  wire('pi', 'linkpi', [[190, 460], [190, 540]], 'main', 'each row as it is written', 190, 500)
+  wire('linkpi', 'ip', [[340, 580], [420, 580], [420, 155], [520, 155]], 'main', 'JSON lines · TCP :5555', 420, 300)
+  wire('linkpi', 'mcp', [[340, 650], [485, 650], [485, 480], [520, 480]], 'main', 'read by the bridge', 430, 650)
+  wire('ip', 'shadow', [[840, 130], [1020, 130]], 'main', 'rows', 930, 130)
+  wire('shadow', 'ip', [[1020, 200], [840, 200]], 'dash', 'set · phase · fault (Control)', 930, 200)
+  wire('ip', 'linkpi', [[520, 215], [460, 215], [460, 610], [340, 610]], 'dash', 'commands', 463, 430)
+  wire('mcp', 'shadow', [[840, 420], [930, 420], [930, 300], [1020, 300]], 'main', 'WebSocket rows (read only)', 930, 440)
+  wire('replay', 'shadow', [[840, 670], [960, 670], [960, 340], [1020, 340]], 'dot', 'CSV rows', 900, 655)
+  wire('shadow', 'app', [[1130, 370], [1130, 470]], 'main', 'rows + twin columns', 1130, 420)
+  wire('app', 'shadow', [[1230, 470], [1230, 370]], 'dash', 'commands', 1230, 420)
+  done()
+  linkCanvas.fit()
+}
+
+// ---------------------------------------------------------------- layer 3 · control loop between the FrED and its twin
+const loopView = document.getElementById('loop'), diagram = document.getElementById('diagram')
+const LOOP_W = 1320, LOOP_H = 980
+const loopCanvas = boardCanvas(loopView, diagram, LOOP_W, LOOP_H)
+const loopState = { selected: null, boxes: {}, wires: [] }
 
 function renderLoop() {
-  diagram.textContent = ''
-  loopWires = []
+  const { layer, box, line, wire, done } = board(diagram, LOOP_W, LOOP_H, loopState, 170)
   const part = id => graph.components.find(c => c.id === id)
   const eq = (id, target) => markup('line', part(id).equations.find(q => q.target === target)?.math ?? '')
   const value = name => part('o_obs').params.find(p => p.name === name)?.value
-  const place = (e, x, y, w, h) => { Object.assign(e.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h ? h + 'px' : '' }); diagram.append(e); return e }
-  const layer = (title, x, y, w, h) => place(el('div', { class: 'layer' }, el('span', {}, title)), x, y, w, h)
-  const boxes = {}
-  const box = (key, x, y, w, h, title, kids) => {
-    const e = place(el('div', { class: 'box', tabindex: 0, role: 'button', 'aria-label': title }, el('h3', {}, title), el('div', { class: 'body' }, ...kids)), x, y, w, h)
-    const pick = () => { loopSelected = loopSelected === key ? null : key; paintLoop() }
-    e.addEventListener('click', pick)
-    e.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick() } })
-    boxes[key] = e
-  }
-  const line = (t, cls = 'line') => el('div', { class: cls }, t)
 
+  layer('App · Control mode', 450, -110, 420, 120)
   layer('Physical layer · FrED', 20, 40, 330, 740)
   layer('Observer · sync.py', 450, 250, 420, 420)
   layer('Digital twin layer', 970, 40, 330, 740)
 
-  box('machine', 40, 70, 290, 150, 'FrED machine and GUI', [line('modes, setpoints, PID gains'), line('feed rpm, fan %, open loop duty'), line('CSV columns, 10 rows per second', 'small')])
+  box('control', 470, -95, 380, 90, 'You or an agent, in Control', [line('setpoints, modes and failures back to the FrED'), line('link.py set · fault, only when the FrED permits it', 'small')])
+  box('machine', 40, 70, 290, 150, 'FrED machine and GUI', [line('modes, setpoints, PID gains'), line('its own PID loops: temperature, spool, diameter', 'small'), line('CSV columns, 10 rows per second', 'small')])
   box('sensor', 40, 330, 290, 130, 'Diameter sensor', [line('d_real = diameter_mm (camera)'), line('or ig_mm_mean_window with --measure ig', 'small'), line('used only in phase extrusion_ok', 'small')])
   box('aux', 40, 640, 290, 110, 'Temperature and spool sensors', [line('temperature_filtered_C, spooler_rpm'), line('compared only: they never correct the twin', 'small')])
 
@@ -616,30 +725,8 @@ function renderLoop() {
   box('correction', 470, 470, 380, 180, 'Observer correction', [eq('o_obs', 'd_new'), eq('o_obs', 'k_sync'),
     line(`τ fast ${value('tau_fast')} s · τ slow ${value('tau_slow')} s · k in [${value('k_min')}, ${value('k_max')}]`, 'small')])
 
-  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg')
-  svg.setAttribute('width', LOOP_W); svg.setAttribute('height', LOOP_H)
-  svg.innerHTML = '<defs><marker id="loopArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><polygon points="0,0 10,5 0,10" fill="context-stroke"/></marker></defs>'
-  // A wire from one box to another: straight when it runs along one axis, a curve when it turns (as in the block diagram)
-  const wire = (from, to, points, kind, label, lx, ly) => {
-    const [a, b] = [points[0], points[points.length - 1]]
-    const d = points.length === 4
-      ? `M${a} C${points[1]} ${points[2]} ${b}`
-      : `M${a} L${b}`
-    const p = document.createElementNS(NS, 'path')
-    p.setAttribute('class', 'lwire' + (kind === 'main' ? '' : ' aux'))
-    p.setAttribute('d', d)
-    if (kind === 'dash' || kind === 'auxdash') p.style.strokeDasharray = '6 4'
-    if (kind === 'dot') p.style.strokeDasharray = '2 4'
-    p.setAttribute('marker-end', 'url(#loopArrow)')
-    const title = document.createElementNS(NS, 'title')
-    title.textContent = label
-    p.append(title)
-    svg.append(p)
-    const tag = el('div', { class: 'tag' }, label)
-    tag.style.left = lx + 'px'; tag.style.top = ly + 'px'
-    diagram.append(tag)
-    loopWires.push({ path: p, tag, from, to })
-  }
+  wire('control', 'machine', [[470, -50], [185, -50], [185, -50], [185, 70]], 'dash', 'setpoints · failures (Control)', 330, -66)
+  wire('model', 'control', [[1135, 70], [1135, -50], [1135, -50], [850, -50]], 'auxdash', 'twin and residuals to decide on', 1000, -66)
   wire('machine', 'model', [[330, 120], [990, 120]], 'auxdash', 'run inputs u(t): modes, setpoints, gains, feed, fan (sync.py, numbers after 2 s stable)', 660, 104)
   wire('machine', 'sensor', [[185, 220], [185, 330]], 'main', 'fiber', 185, 275)
   wire('sensor', 'innovation', [[330, 335], [470, 335]], 'main', 'd_real', 400, 321)
@@ -648,24 +735,10 @@ function renderLoop() {
   wire('correction', 'model', [[850, 540], [920, 540], [920, 440], [990, 440]], 'dash', 'corrects d and k_sync', 925, 557)
   wire('model', 'outputs', [[1135, 500], [1135, 560]], 'aux', 'states', 1160, 530)
   wire('aux', 'outputs', [[330, 710], [990, 710]], 'dot', 'real data compared with the outputs (no feedback into the model)', 660, 694)
-  diagram.prepend(svg)
-  loopBoxes = boxes
-  paintLoop()
+  done()
   loopCanvas.fit()
 }
-let loopBoxes = {}
-
-// Selection: the wires into the selected box in blue, out of it in salmon, the rest faded (as in the block diagram)
-function paintLoop() {
-  if (loopSelected && !loopBoxes[loopSelected]) loopSelected = null
-  diagram.classList.toggle('sel', !!loopSelected)
-  for (const [key, e] of Object.entries(loopBoxes)) e.classList.toggle('selected', key === loopSelected)
-  for (const w of loopWires) {
-    w.path.classList.toggle('up', w.to === loopSelected)
-    w.path.classList.toggle('down', w.from === loopSelected)
-    w.tag.classList.toggle('on', w.to === loopSelected || w.from === loopSelected)
-  }
-}
+const paintLoop = () => paintBoard(diagram, loopState)
 
 // ---------------------------------------------------------------- block diagram (the twin graph, as dtm studio draws it)
 const blocksView = document.getElementById('blocks')
@@ -829,21 +902,22 @@ const text = (value, cls) => el('td', cls ? { class: cls } : {}, String(value))
 function showView(view) {
   const map = view === 'map'
   main.hidden = !map; document.getElementById('panel').hidden = !map
-  loopView.hidden = view !== 'loop'; blocksView.hidden = view !== 'blocks'
+  loopView.hidden = view !== 'loop'; blocksView.hidden = view !== 'blocks'; linkView.hidden = view !== 'link'
   document.querySelectorAll('.maponly').forEach(e => { e.hidden = !map })
-  for (const [id, name] of [['tabLoop', 'loop'], ['tabBlocks', 'blocks'], ['tabMap', 'map']])
+  for (const [id, name] of [['tabLink', 'link'], ['tabLoop', 'loop'], ['tabBlocks', 'blocks'], ['tabMap', 'map']])
     document.getElementById(id).classList.toggle('on', view === name)
-  if (map) { draw(); paint() } else if (view === 'loop') renderLoop(); else renderBlocks()
+  if (map) { draw(); paint() } else if (view === 'loop') renderLoop(); else if (view === 'link') renderLink(); else renderBlocks()
 }
 
+document.getElementById('tabLink').addEventListener('click', () => showView('link'))
 document.getElementById('tabLoop').addEventListener('click', () => showView('loop'))
 document.getElementById('tabBlocks').addEventListener('click', () => showView('blocks'))
 document.getElementById('tabMap').addEventListener('click', () => showView('map'))
 
-function setMachine(m) { graph = DATA.machines[m]; selected = null; blockSelected = null; loopSelected = null; blocksCanvas.view = null; loopCanvas.view = null; if (!PROJECT) render(); if (!loopView.hidden && !PROJECT) renderLoop(); if (!blocksView.hidden) renderBlocks() }
+function setMachine(m) { graph = DATA.machines[m]; selected = null; blockSelected = null; loopState.selected = null; linkState.selected = null; blocksCanvas.view = null; loopCanvas.view = null; linkCanvas.view = null; if (!PROJECT) render(); if (!loopView.hidden && !PROJECT) renderLoop(); if (!blocksView.hidden) renderBlocks() }
 
 document.getElementById('clear').addEventListener('click', () => { selected = null; paint() })
-document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!blocksView.hidden) { blockSelected = null; renderBlocks() } else if (!loopView.hidden) { loopSelected = null; paintLoop() } else { selected = null; paint() } })
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!blocksView.hidden) { blockSelected = null; renderBlocks() } else if (!loopView.hidden) { loopState.selected = null; paintLoop() } else if (!linkView.hidden) { linkState.selected = null; paintBoard(linkDiagram, linkState) } else { selected = null; paint() } })
 let findAt = 0
 document.getElementById('find').addEventListener('keydown', e => {
   if (e.key !== 'Enter') return
@@ -854,7 +928,8 @@ document.getElementById('find').addEventListener('keydown', e => {
 // A project of another template (DATA.project): only the block diagram exists, the other views describe the FrED
 const PROJECT = DATA.project || null
 if (PROJECT) {
-  for (const id of ['tabLoop', 'tabMap']) document.getElementById(id).hidden = true
+  for (const id of ['tabLink', 'tabLoop', 'tabMap']) document.getElementById(id).hidden = true
+  document.querySelector('#blocks .layer-note').hidden = true
   const name = document.getElementById('projectName')
   name.hidden = false; name.textContent = PROJECT.name + ' · ' + PROJECT.graph
   const note = document.getElementById('projectNote')
@@ -865,7 +940,7 @@ new ResizeObserver(() => { if (main.clientWidth && !PROJECT) { draw(); paint() }
 const wanted = decodeURIComponent(location.hash.slice(1))
 if (!PROJECT && graph.nodes[wanted]) select(wanted, true)
 if (PROJECT) showView('blocks')
-else if (!graph.nodes[wanted]) showView(wanted === 'map' ? 'map' : wanted === 'blocks' ? 'blocks' : 'loop')
+else if (!graph.nodes[wanted]) showView(['map', 'blocks', 'loop'].includes(wanted) ? wanted : 'link')
 </script>
 </body>
 </html>

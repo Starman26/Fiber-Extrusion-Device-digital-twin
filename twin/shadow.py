@@ -29,10 +29,12 @@ JSON lines protocol (same as live_twin.py):
   stdin   {"cmd": "stop"}   (or stdin closed; ignored with --no-stdin)
           {"cmd": "actuate", "set": {"target_temperature_C": 100, ...}}   --host only, needs twin_control.py enabled on the Pi
           {"cmd": "phase", "phase": "extrusion_ok|fiber_broke|insufficient_material|other|waiting", "note": "..."}
-          {"cmd": "fault", "kind": <twin/faults/catalog.py>, "twin": true, "physical": false}
-          {"cmd": "fault_cancel", "id": n}
+          {"cmd": "fault", "kind": <twin/faults/catalog.py>, "twin": true, "physical": false, "duration_s": 90}
+          {"cmd": "fault_cancel", "fault_id": n}
+          {"cmd": "fault_now", "fault_id": n}   (a queued fault skips its random wait; it goes next if another one is active)
 
-Queued faults start 10-20 s after queueing (or after the previous one ends) and last 2-4 min.
+Queued faults start 10-20 s after queueing (or after the previous one ends) and last 2-4 min unless
+"duration_s" is given.
 Override with TWIN_FAULT_START_S / TWIN_FAULT_LAST_S ("lo,hi" in s).
 Rows get "fault" (what happened), "fault_twin" (what the twin played) and "fault_id".
 """
@@ -137,15 +139,27 @@ def pi_answer(req_id, ok, text=""):
 
 def report_faults():
     with state.lock:
-        items = [{k: v for k, v in item.items() if item["status"] != "queued" or k not in ("start_t", "duration_s")}   # hide random times until started
+        items = [{k: v for k, v in item.items()   # hide random times until started
+                  if item["status"] != "queued" or k == "duration_s" and item.get("fixed") or k not in ("start_t", "duration_s")}
                  for item in state.queue]
     emit({"faults": items})
 
 
-def queue_fault(kind, twin=True, physical=False):
+FAULT_MAX_S = 3600.0
+
+
+def queue_fault(kind, twin=True, physical=False, duration_s=None):
     if kind not in FAULTS:
         emit({"refused": "unknown fault %s" % kind})
         return
+    if duration_s is not None:
+        try:
+            duration_s = float(duration_s)
+        except (TypeError, ValueError):
+            duration_s = float("nan")
+        if not (0 < duration_s <= FAULT_MAX_S):
+            emit({"refused": "fault duration must be between 0 and %.0f s" % FAULT_MAX_S})
+            return
     note = ""
     if physical and not FAULTS[kind]["physical"]:
         physical, note = False, "twin only: this fault cannot be reproduced on the machine"
@@ -157,7 +171,8 @@ def queue_fault(kind, twin=True, physical=False):
         state.seq += 1
         state.queue.append({"id": state.seq, "kind": kind, "label": FAULTS[kind]["label"], "group": FAULTS[kind]["group"],
                             "twin": bool(twin), "physical": bool(physical), "status": "queued", "sent_t": state.last_t,
-                            "start_t": None, "end_t": None, "note": note})
+                            "start_t": None, "end_t": None, "note": note,
+                            "duration_s": duration_s, "fixed": duration_s is not None, "now": False})
     report_faults()
 
 
@@ -169,6 +184,18 @@ def cancel_fault(fid):
                     item["end_t"] = state.last_t
                 else:
                     item["status"] = "cancelled"
+    report_faults()
+
+
+def start_fault_now(fid):
+    """A queued fault skips its random wait: it starts at the next tick, or right after the active one ends."""
+    with state.lock:
+        for item in state.queue:
+            if item["id"] == fid and item["status"] == "queued":
+                item["now"] = True
+        for item in state.queue:   # the others wait again after it ends
+            if item["status"] == "queued" and not item.get("now"):
+                item["start_t"] = None
     report_faults()
 
 
@@ -186,11 +213,15 @@ def fault_tick(t):
                 send_pi({"fault": ""})
             active, changed = None, True
         if active is None:
-            nxt = next((i for i in state.queue if i["status"] == "queued"), None)
+            queued = [i for i in state.queue if i["status"] == "queued"]
+            nxt = next((i for i in queued if i.get("now")), queued[0] if queued else None)
             if nxt is not None:
-                if nxt["start_t"] is None:
+                if nxt.get("now"):
+                    nxt["start_t"] = t
+                elif nxt["start_t"] is None:
                     base = max(x for x in (nxt["sent_t"], state.last_end, t) if x is not None)
                     nxt["start_t"] = base + random.uniform(*FAULT_START_S)
+                if nxt.get("duration_s") is None:
                     nxt["duration_s"] = random.uniform(*FAULT_LAST_S)
                 if t >= nxt["start_t"]:
                     nxt["status"], nxt["start_t"] = "active", t
@@ -309,9 +340,11 @@ def watch_stdin():
         if msg.get("cmd") == "phase" and isinstance(msg.get("phase"), str):
             mark_phase(msg["phase"], msg.get("note"))
         if msg.get("cmd") == "fault" and isinstance(msg.get("kind"), str):
-            queue_fault(msg["kind"], twin=msg.get("twin", True), physical=bool(msg.get("physical")))
+            queue_fault(msg["kind"], twin=msg.get("twin", True), physical=bool(msg.get("physical")), duration_s=msg.get("duration_s"))
         if msg.get("cmd") == "fault_cancel":
-            cancel_fault(msg.get("id"))
+            cancel_fault(msg.get("fault_id", msg.get("id")))
+        if msg.get("cmd") == "fault_now":
+            start_fault_now(msg.get("fault_id", msg.get("id")))
     stop_flag.set()
 
 

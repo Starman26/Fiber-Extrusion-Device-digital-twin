@@ -4,7 +4,7 @@ JSON lines protocol:
   stdin   {"cmd": "start", <simulate_json request>, "speed": 1}   first line
           {"cmd": "set", "set": {"temperature_setpoint": 99, ...}}
           {"cmd": "pause"} | {"cmd": "resume"} | {"cmd": "stop"}
-          {"cmd": "fault", "kind": <twin/faults/catalog.py>} | {"cmd": "fault_cancel", "id": n}
+          {"cmd": "fault", "kind": <twin/faults/catalog.py>} | {"cmd": "fault_cancel", "fault_id": n} | {"cmd": "fault_now", "fault_id": n}
   stdout  {"ok": true, "t_end": ..., "speed": ..., "groups": {...}, "machine": ...}
           {"t": 12.3, "row": {column: value, ...}, "label": "..."}   every 0.1 s twin time
           {"applied": {...}, "t": ...} | {"warning": "..."} | {"faults": [...]}   queue, like the shadow twin
@@ -28,7 +28,7 @@ from apps.scripts.twin_project import PROJECT  # noqa: E402,F401
 
 from twin import FrEDTwin
 from twin.faults.catalog import TwinFaults
-from twin.shadow import cancel_fault, fault_tick, queue_fault
+from twin.shadow import cancel_fault, fault_tick, queue_fault, start_fault_now
 from twin.pipeline.twin import SETTABLE
 from apps.scripts.replay_json import GROUPS
 from apps.scripts.simulate_json import TWIN_COLUMNS, _num, initial_set
@@ -145,9 +145,11 @@ def main():
                 except (KeyError, ValueError) as exc:
                     emit({"warning": str(exc)})
             elif what == "fault" and isinstance(cmd.get("kind"), str):
-                queue_fault(cmd["kind"])
+                queue_fault(cmd["kind"], duration_s=cmd.get("duration_s"))
             elif what == "fault_cancel":
-                cancel_fault(cmd.get("id"))
+                cancel_fault(cmd.get("fault_id", cmd.get("id")))
+            elif what == "fault_now":
+                start_fault_now(cmd.get("fault_id", cmd.get("id")))
             elif what == "pause":
                 paused = True
             elif what == "resume":
