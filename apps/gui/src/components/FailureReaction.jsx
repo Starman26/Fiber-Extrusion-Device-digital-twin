@@ -48,9 +48,58 @@ function meanBetween(t, values, a, b) {
   return count ? sum / count : NaN
 }
 
-function change(t, values, fault) {
+export function change(t, values, fault) {
   const post0 = Math.max(fault.t0, fault.t1 - POST_S)
   return meanBetween(t, values, post0, fault.t1) - meanBetween(t, values, fault.t0 - PRE_S, fault.t0)
+}
+
+// The faults of a run from its per-sample fault column: one { kind, t0, t1 } per stretch of the same fault
+export function faultSpans(t, column) {
+  const spans = []
+  if (!t || !column) return spans
+  for (let i = 0; i < t.length; i++) {
+    const kind = column[i]
+    const last = spans[spans.length - 1]
+    if (kind && last && last.kind === kind && last.end === i - 1) { last.t1 = t[i]; last.end = i }
+    else if (kind) spans.push({ kind, t0: t[i], t1: t[i], end: i })
+  }
+  return spans.map(({ end, ...span }) => span)
+}
+
+// rows: [{ kind, t0, t1, cells: [{ id, phys, twin }] }]; columns: [{ id, title, unit }]
+export function ReactionTable({ rows, columns, caption = 'physical / twin free', onRow = null }) {
+  return (
+    <div className="reaction-table-wrap">
+      <table className="reaction-table">
+        <caption>
+          Reaction per fault: mean of the last {POST_S} s of the fault minus the {PRE_S} s before it ({caption})
+        </caption>
+        <thead>
+          <tr>
+            <th>Fault</th>
+            {columns.map((col) => <th key={col.id}>Δ {col.title.toLowerCase()} ({col.unit})</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={`${row.kind}${row.t0}`} onClick={onRow ? () => onRow(row) : undefined} className={onRow ? 'clickable' : ''}>
+              <th>
+                <span className="reaction-swatch" style={{ background: faultColor(row.kind, i) }} />
+                {row.kind}
+              </th>
+              {row.cells.map((c) => (
+                <td key={c.id}>
+                  <span className="reaction-phys">{Number.isFinite(c.phys) ? fmt(c.phys) : '-'}</span>
+                  {' / '}
+                  <span className="reaction-twin">{Number.isFinite(c.twin) ? fmt(c.twin) : '-'}</span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 function useScale(ref) {
@@ -122,36 +171,7 @@ export default function FailureReaction({ session, spec, cut, trimmed, cursor, f
           </div>
         ))}
       </div>
-      <div className="reaction-table-wrap">
-        <table className="reaction-table">
-          <caption>
-            Reaction per fault: mean of the last {POST_S} s of the fault minus the {PRE_S} s before it (physical / twin free)
-          </caption>
-          <thead>
-            <tr>
-              <th>Fault</th>
-              {panels.map((panel) => <th key={panel.id}>Δ {panel.title.toLowerCase()} ({panel.unit})</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {table.map((row, i) => (
-              <tr key={`${row.kind}${row.t0}`} onClick={() => span(row.t0, row.t1)}>
-                <th>
-                  <span className="reaction-swatch" style={{ background: faultColor(row.kind, i) }} />
-                  {row.kind}
-                </th>
-                {row.cells.map((c) => (
-                  <td key={c.id}>
-                    <span className="reaction-phys">{Number.isFinite(c.phys) ? fmt(c.phys) : '-'}</span>
-                    {' / '}
-                    <span className="reaction-twin">{Number.isFinite(c.twin) ? fmt(c.twin) : '-'}</span>
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ReactionTable rows={table} columns={panels} onRow={(row) => span(row.t0, row.t1)} />
     </section>
   )
 }

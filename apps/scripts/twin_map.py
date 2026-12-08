@@ -479,6 +479,11 @@ def build(machine):
 def blocks_of(graph):
     """The block diagram view: the compiled graph as declared in the project's graph file, observers placed on their block."""
     blocks = graph.describe()
+    # parameters and initial state of each block, as dtm studio lists them in its detail panel
+    for node in blocks["nodes"]:
+        instance = graph.nodes[node["name"]]
+        node["params"] = dtm.node_values(getattr(instance, "params", None))
+        node["state"] = dtm.node_values(getattr(instance, "state", None))
     for observer in blocks["observers"]:
         instance = graph.observers[observer["name"]]
         observer["node"] = getattr(instance, "block", None) or graph.producer.get(observer["output"], "")

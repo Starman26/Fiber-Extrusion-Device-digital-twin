@@ -23,7 +23,7 @@ test('twin alone: the simulated columns are shown in the Twin view', () => {
   }
   assert.equal(isShadowed(S), false)
   const p = byTitle(buildPanels(spec, S))
-  assert.deepEqual(names(p.Temperature, 'twin'), ['T filtered', 'setpoint', 'heater duty'])
+  assert.deepEqual(names(p.Temperature, 'twin'), ['filtered', 'setpoint', 'heater duty'])
   assert.deepEqual(names(p['DC Spooling Motor'], 'twin'), ['spooler rpm', 'setpoint', 'duty'])
   assert.equal(p['Extrusion and fan'], undefined)
   assert.deepEqual(p.Temperature.replace, { twin: 'heatmap', real: 'heatmap' })
@@ -38,10 +38,10 @@ test('with a FrED attached: device in Physical Device, twin columns in Twin, bot
   }
   assert.equal(isShadowed(S), true)
   const p = byTitle(buildPanels(spec, S))
-  assert.deepEqual(names(p.Temperature, 'real'), ['T filtered', 'setpoint', 'heater duty'])
+  assert.deepEqual(names(p.Temperature, 'real'), ['filtered', 'setpoint', 'heater duty'])
   assert.deepEqual(names(p.Temperature, 'twin'), ['twin', 'setpoint', 'twin duty'])
-  assert.deepEqual(names(p.Temperature, 'compare'), ['T filtered', 'twin', 'setpoint'])
-  assert.deepEqual(names(p.Diameter, 'compare'), ['camera', 'twin (synced to camera)', 'target'])
+  assert.deepEqual(names(p.Temperature, 'compare'), ['filtered', 'twin', 'setpoint'])
+  assert.deepEqual(names(p.Diameter, 'compare'), ['camera', 'twin', 'target']) // the free twin: the synced one copies the camera
   const camera = p.Diameter.series.find((item) => item.name === 'camera')
   assert.deepEqual(camera.values, [null, 0.4])                      // above 0.05 mm
   assert.equal(p.Diameter.series.some((item) => item.name === 'IG-028 (extra)'), false)   // sensor reading nothing
@@ -103,15 +103,15 @@ test('session with twin columns: Twin and Compare views', () => {
     extruder_rpm_logged: 0.2 }))
   const twin = playback(rows, 'twin')
   assert.deepEqual(twin.names('Temperature'), ['twin', 'setpoint'])
-  assert.deepEqual(twin.names('Diameter'), ['twin (inputs only)', 'twin (synced)', 'setpoint'])
+  assert.deepEqual(twin.names('Diameter'), ['twin', 'twin (synced)', 'setpoint'])
   assert.deepEqual(twin.names('Duty cycles'), ['heater (twin)', 'spooler (twin)'])
   assert.deepEqual(twin.names('Speeds'), ['spooler (twin)', 'spooler setpoint', 'extruder'])
   const compare = playback(rows, 'compare')
   assert.deepEqual(compare.names('Temperature'), ['filtered', 'twin', 'setpoint'])
-  assert.deepEqual(compare.names('Diameter'), ['camera', 'camera (5 s mean)', 'calibrator', 'twin (synced)', 'setpoint'])
-  assert.deepEqual(compare.names('Duty cycles'), ['heater', 'spooler', 'fan', 'heater (twin)', 'spooler (twin)'])
+  assert.deepEqual(compare.names('Diameter'), ['camera (5 s mean)', 'twin', 'setpoint'])
+  assert.deepEqual(compare.names('Duty cycles'), ['heater', 'spooler', 'heater (twin)', 'spooler (twin)'])
   const noSync = playback(sessionRows(() => ({ fiber_diameter_mm_twin: 0.38 })), 'compare')
-  assert.deepEqual(noSync.names('Diameter'), ['camera', 'camera (5 s mean)', 'twin (inputs only)', 'setpoint'])
+  assert.deepEqual(noSync.names('Diameter'), ['camera (5 s mean)', 'twin', 'setpoint'])
 })
 
 test('failure reaction: smoothed physical against the free twin, with the sources for the table', () => {
@@ -121,10 +121,10 @@ test('failure reaction: smoothed physical against the free twin, with the source
   const panels = buildPanels(specs.reaction, session.columns, { needData: true, t: session.t })
   assert.deepEqual(panels.map((panel) => panel.title), ['Heater duty', 'Temperature reading', 'Spool duty', 'Spool rpm (measured)', 'Diameter'])
   const heater = panels[0].series
-  assert.deepEqual(heater.map((item) => [item.name, item.role]), [['physical (5 s mean)', 'physical'], ['twin free', 'twin']])
+  assert.deepEqual(heater.map((item) => [item.name, item.role]), [['physical (5 s mean)', 'physical'], ['twin', 'twin']])
   assert.deepEqual(heater[0].source, session.duty)
   assert.deepEqual(heater[0].values, smooth(session.t, session.duty, 5))
   assert.ok(Math.abs(heater[0].values[20] - 10.5) < 0.05)
-  assert.deepEqual(panels[4].series.map((item) => item.name), ['camera (5 s mean)', 'twin free', 'twin synced'])
+  assert.deepEqual(panels[4].series.map((item) => item.name), ['camera (5 s mean)', 'twin', 'twin (synced)'])
   assert.equal(session.faults[0].kind, 'feed_slip')
 })

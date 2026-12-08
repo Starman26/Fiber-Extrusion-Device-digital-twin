@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import LineChart from './LineChart.jsx'
 import { CodeIcon } from './CodeEditor.jsx'
-import { buildPanels, inView, isShadowed, specProblem } from '../chartSpec.js'
+import { buildPanels, inView, isShadowed, specProblem, withChanges } from '../chartSpec.js'
 import defaultCharts from '../defaultCharts.json'
+import { ReactionTable, change, faultSpans } from './FailureReaction.jsx'
 
 export const CHART_VIEWS = [
   { id: 'twin', label: 'Twin' },
   { id: 'real', label: 'Physical Device' },
   { id: 'compare', label: 'Compare' },
-  { id: 'failure', label: 'Failure' }, // same charts as Compare
+  { id: 'failure', label: 'Failure' },
 ]
 const VIEWS = CHART_VIEWS
 
@@ -99,9 +100,33 @@ export function useTwinCharts(data, spec = defaultCharts.twin) {
 
   const jumpTo = (time) => setIdx(Math.min(n - 1, lowerBound(t, time)))
   const shadowed = isShadowed(S)
-  const panels = useMemo(() => (data ? buildPanels(spec, S, { onTarget }) : []), [data, spec, onTarget])  // eslint-disable-line react-hooks/exhaustive-deps
+  const panels = useMemo(() => (data ? buildPanels(spec, withChanges(S), { onTarget }) : []), [data, spec, onTarget])  // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { t, idx, setIdx, jumpTo, onTarget, setOnTarget, panels, shadowed, spec }
+  return { t, idx, setIdx, jumpTo, onTarget, setOnTarget, panels, shadowed, spec, series: S }
+}
+
+// Columns of the Failure view's table: the run (or the FrED) against its healthy copy (or its twin)
+const REACTION_COLUMNS = [
+  { id: 'heater_duty_pct', title: 'Heater duty', unit: '%' },
+  { id: 'temperature_filtered_C', title: 'Temperature reading', unit: '°C' },
+  { id: 'spooler_duty_pct', title: 'Spool duty', unit: '%' },
+  { id: 'spooler_rpm', title: 'Spool rpm (measured)', unit: 'rpm' },
+  { id: 'diameter_mm', title: 'Diameter', unit: 'mm' },
+]
+
+function FailureTable({ t, series, shadowed, onRow }) {
+  const reference = (name) => series[shadowed ? (name === 'diameter_mm' ? 'fiber_diameter_mm_twin' : `${name}_twin`) : `${name}_healthy`]
+  const columns = REACTION_COLUMNS.filter((col) => series[col.id] && reference(col.id))
+  const rows = useMemo(() => faultSpans(t, series.fault).map((f) => ({
+    ...f,
+    cells: columns.map((col) => ({ id: col.id, phys: change(t, series[col.id], f), twin: change(t, reference(col.id), f) })),
+  })), [t, series, shadowed])  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rows.length || !columns.length) return null
+  return (
+    <section className="playback-section failure-reaction-table">
+      <ReactionTable rows={rows} columns={columns} caption={shadowed ? 'physical / twin' : 'with failure / without failure'} onRow={onRow} />
+    </section>
+  )
 }
 
 function SectionTitle({ open, onToggle, children }) {
@@ -235,6 +260,8 @@ function ChartSection({ section, shown, view, empty, plot, extra, r, viewRange }
   const wide = section.charts.length === 1 && Object.keys(section.charts[0].replace || {}).length > 0
   const replaced = wide && section.charts[0].replace[view]
   const height = usePlotHeight(ref, open && !replaced)
+  // a row with nothing to compare (extrusion and fan) is left out of the Failure view
+  if (view === 'failure' && !empty && !section.charts.some((chart) => shown[chart.title])) return null
   const panel = (chart) => (
     <ChartPanel panel={shown[chart.title]} slot={empty ? [chart.title, chart.unit] : null} t={t} viewRange={viewRange} idx={idx}
       height={height} onTarget={onTarget} setOnTarget={setOnTarget} onSeek={jumpTo} />
@@ -259,8 +286,9 @@ function ChartSection({ section, shown, view, empty, plot, extra, r, viewRange }
 }
 
 export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot = null, view: picked = 'twin', onView, hideSwitch = false, onCode = null, codeOpen = false, notice = '' }) {
-  const view = picked === 'failure' ? 'compare' : picked
   const { panels, shadowed, spec } = r
+  // a project whose charts declare no Failure view shows its Compare charts there
+  const view = picked === 'failure' && !spec?.views?.some((item) => item.id === 'failure') ? 'compare' : picked
   const setView = onView || (() => {})
   const shown = useMemo(() => Object.fromEntries(panels.map((panel) => {
     const series = inView(panel.series, view)
@@ -282,10 +310,20 @@ export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot
   return (
     <div className="playback-scroll" data-board="twin">
       {notice && <p className="refresh-error">{notice}</p>}
+      {view === 'failure' && (
+        <p className="chart-hint">
+          {shadowed
+            ? 'FrED minus its digital twin. Near 0, the machine does what the twin predicts.'
+            : 'This run minus the same run without failures. 0 until a failure changes something.'}
+        </p>
+      )}
       {(spec?.sections || []).map((section, i) => (
         <ChartSection key={section.title} section={section} shown={shown} view={view} empty={empty} plot={tempPlot}
           extra={i === 0 ? tools : null} r={r} viewRange={viewRange} />
       ))}
+      {picked === 'failure' && r.series && (
+        <FailureTable t={r.t} series={r.series} shadowed={shadowed} onRow={(row) => r.jumpTo(row.t0)} />
+      )}
     </div>
   )
 }

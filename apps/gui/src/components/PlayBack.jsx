@@ -27,6 +27,7 @@ const TWIN_TABS = [
   { id: 'twin', label: 'Digital Twin' },
   { id: 'failure', label: 'Failure' },
   { id: 'compare', label: 'Compare' },
+  { id: 'figure', label: 'Figure' },
 ]
 
 const PANES = [
@@ -554,6 +555,11 @@ export default function PlayBack() {
   const [twinRangeSlot, setTwinRangeSlot] = useState(null)
   const [mapOpened, setMapOpened] = useState(false)
   const [twinView, setTwinView] = useState('twin')
+  // Physical Device and Compare need data from the FrED: shown only while the twin is connected to it
+  const [fredOn, setFredOn] = useState(false)
+  const FRED_ONLY = ['real', 'compare']
+  const twinTabs = fredOn ? TWIN_TABS : TWIN_TABS.filter((item) => !FRED_ONLY.includes(item.id))
+  const shownTwinView = twinTabs.some((item) => item.id === twinView) ? twinView : 'twin'
   if (pane === 'modelation' && !mapOpened) setMapOpened(true)
   const [session, setSession] = useState(null)
   const [source, setSource] = useState('')
@@ -729,13 +735,13 @@ export default function PlayBack() {
               <h1 className="twin-map-title">Digital Twin <span>&amp; Physical Device</span></h1>
             </span>
             <span className="view-tabs" role="tablist" aria-label="Digital twin view">
-              {TWIN_TABS.map((item) => (
+              {twinTabs.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   role="tab"
-                  aria-selected={twinView === item.id}
-                  className={twinView === item.id ? 'on' : ''}
+                  aria-selected={shownTwinView === item.id}
+                  className={shownTwinView === item.id ? 'on' : ''}
                   onClick={() => setTwinView(item.id)}
                 >
                   {item.label}
@@ -747,7 +753,7 @@ export default function PlayBack() {
           </div>
           <div className="twin-pane-row">
           <div className="twin-pane-main">
-          <PlaybackTwin view={twinView} onView={setTwinView} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
+          <PlaybackTwin view={shownTwinView} onView={setTwinView} onFredOn={setFredOn} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
           </div>
           {/* Charts code drawer lands here: right of the whole twin layout, under the bar */}
           <div className="twin-code-slot" ref={setTwinCodeSlot} />

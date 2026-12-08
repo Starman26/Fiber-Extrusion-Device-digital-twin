@@ -64,6 +64,23 @@ export function isShadowed(series) {
   return Object.keys(series || {}).some((name) => name.endsWith('_twin') || name.endsWith('_sync'))
 }
 
+const CHANGES = ['temperature_filtered_C', 'heater_duty_pct', 'spooler_rpm', 'spooler_duty_pct', 'diameter_mm']
+
+/** Adds <column>_change, row by row: with a FrED the machine minus its twin, alone the run minus its healthy copy. */
+export function withChanges(series) {
+  if (!series) return series
+  const shadowed = isShadowed(series)
+  const out = { ...series }
+  for (const name of CHANGES) {
+    const reference = series[!shadowed ? `${name}_healthy` : name === 'diameter_mm' ? 'fiber_diameter_mm_twin' : `${name}_twin`]
+    if (!series[name] || !reference) continue
+    const floor = name === 'diameter_mm' ? 0.05 : -Infinity // below it the camera sees no fiber
+    out[`${name}_change`] = series[name].map((v, i) => (
+      Number.isFinite(v) && Number.isFinite(reference[i]) && v > floor && reference[i] > floor ? v - reference[i] : null))
+  }
+  return out
+}
+
 function traceValues(trace, series, { onTarget, needData, t }) {
   if (trace.style === 'points') {
     if ((trace.only_with && !pick(series, trace.only_with, true)) || (trace.unless && pick(series, trace.unless, true))) return null

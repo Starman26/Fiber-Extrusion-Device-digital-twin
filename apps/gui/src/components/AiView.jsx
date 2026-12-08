@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import { postJson, refreshSession, useOrionSession } from '../orionSession.js'
-import NewExperimentForm from './NewExperimentForm.jsx'
 import Workflows from './Workflows.jsx'
 
 function formatWhen(value) {
@@ -231,24 +230,6 @@ function ProviderRow({ provider, onChange }) {
   )
 }
 
-function summarize(definition) {
-  if (!definition) return ''
-  const models = definition.agents?.models?.length || 0
-  const arms = (definition.arms || []).join('')
-  const totals = definition.totals || {}
-  const exec = definition.execution || {}
-  return [
-    `${models} model${models === 1 ? '' : 's'}`,
-    arms && `conditions ${arms}`,
-    definition.faults?.scenarios?.length && definition.faults.scenarios.join(', '),
-    exec.repetitions && `${exec.repetitions} reps`,
-    definition.protocol?.duration_min && `${definition.protocol.duration_min} min`,
-    totals.runs && `${totals.runs} runs`,
-    exec.plant === 'real' ? 'real FrED' : exec.plant === 'sim' ? 'simulated' : '',
-    exec.devices?.length && exec.devices.join(', '),
-  ].filter(Boolean).join(' · ')
-}
-
 const PROVIDER_GROUPS = [
   { id: 'closed', label: 'Closed models' },
   { id: 'open', label: 'Open-weight models' },
@@ -259,7 +240,6 @@ const SIDE_KEY = 'ai-sidebar'
 const TAB_KEY = 'ai-tab'
 
 const TABS = [
-  { id: 'experiments', label: 'Experiments' },
   { id: 'workflows', label: 'Workflows' },
   { id: 'ml', label: 'ML' },
   { id: 'results', label: 'Results' },
@@ -274,7 +254,6 @@ function Chevron({ back }) {
 }
 
 export default function AiView() {
-  const session = useOrionSession()
   const [sideOpen, setSideOpen] = useState(() => { try { return localStorage.getItem(SIDE_KEY) !== 'collapsed' } catch { return true } })
   const toggleSide = () => {
     const next = !sideOpen
@@ -282,10 +261,8 @@ export default function AiView() {
     try { localStorage.setItem(SIDE_KEY, next ? 'open' : 'collapsed') } catch { /* private mode */ }
   }
   const [providers, setProviders] = useState(null)
-  const [experiments, setExperiments] = useState(null)
-  const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState(() => {
-    try { const saved = localStorage.getItem(TAB_KEY); return TABS.some((item) => item.id === saved) ? saved : 'experiments' } catch { return 'experiments' }
+    try { const saved = localStorage.getItem(TAB_KEY); return TABS.some((item) => item.id === saved) ? saved : 'workflows' } catch { return 'workflows' }
   })
   const pickTab = (next) => {
     setTab(next)
@@ -294,18 +271,14 @@ export default function AiView() {
 
   useEffect(() => {
     fetch('/api/ai/keys').then((res) => res.json()).then((data) => setProviders(data.providers || [])).catch(() => setProviders([]))
-    fetch('/api/ai/experiments').then((res) => res.json()).then((data) => setExperiments(data.experiments || [])).catch(() => setExperiments([]))
   }, [])
 
   const loaded = (providers || []).filter((item) => item.loaded).length
-  // Experiments can be defined at any time; this only says what is still missing to run them
-  const missing = [!session.signed_in && 'sign in for MCP', providers && loaded === 0 && 'add an AI API key'].filter(Boolean)
-  const pending = missing.length ? `You can define experiments now. To run them later, ${missing.join(' and ')}.` : ''
 
   return (
    <div className="ai-page">
     <div className="view-tabbar shaded unified">
-      <h1 className="twin-map-title">AI Lab <span>&amp; Experiments</span></h1>
+      <h1 className="twin-map-title">AI Lab <span>&amp; Workflows</span></h1>
       <span className="view-tabs" role="tablist" aria-label="AI view">
         {TABS.map((item) => (
           <button
@@ -352,37 +325,10 @@ export default function AiView() {
       </aside>
 
       <div className="ai-main">
-       <div className={`ai-column${tab === 'workflows' ? ' wide' : ''}`}>
-        {tab === 'experiments' && (
-        <section className="ai-section">
-          <div className="ai-heading-row">
-            <h2 className="ai-heading">Experiments</h2>
-            {!creating && (
-              <button type="button" className="ai-btn primary" onClick={() => setCreating(true)}>
-                New experiment
-              </button>
-            )}
-          </div>
-          {pending && <p className="ai-note">{pending}</p>}
-          {creating && (
-            <NewExperimentForm
-              providers={providers}
-              onCancel={() => setCreating(false)}
-              onCreated={(experiment) => { setExperiments((rows) => [experiment, ...(rows || [])]); setCreating(false) }}
-            />
-          )}
-          {experiments?.length === 0 && !creating && <p className="ai-check-detail">No experiments yet.</p>}
-          {experiments?.map((row) => (
-            <div key={row.id} className="ai-experiment">
-              <span className="ai-check-name">{row.name}</span>
-              <span className="ai-check-detail">{[formatWhen(row.created_at), row.status].filter(Boolean).join(' · ')}</span>
-              {row.description && <span className="ai-check-detail">{row.description}</span>}
-              {row.definition && <span className="ai-check-detail">{summarize(row.definition)}</span>}
-            </div>
-          ))}
-        </section>
-        )}
-        {tab === 'workflows' && <Workflows providers={providers} />}
+       {/* Workflows lays out its own page: a centered list, and the canvas of the open one as a sub view */}
+       {tab === 'workflows' && <Workflows providers={providers} />}
+       {tab !== 'workflows' && (
+       <div className="ai-column">
         {tab === 'ml' && (
           <section className="ai-section">
             <h2 className="ai-heading">ML</h2>
@@ -396,6 +342,7 @@ export default function AiView() {
           </section>
         )}
        </div>
+       )}
       </div>
     </div>
    </div>

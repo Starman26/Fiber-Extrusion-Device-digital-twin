@@ -12,7 +12,9 @@ Add a chart with dashboard.add_chart(Chart(...)), a line with Trace(...) inside 
 Columns are the ones of the session CSV (apps/device/data_retrieval.py; <column>_twin and <column>_sync when it was
 recorded with the twin). Trace options: hold (gaps repeat the last value), merge (first alias with a value, row by
 row), smooth (moving mean, s), only_with / unless (drawn only with / without another column).
-The Digital Twin panel has its own file: twin/charts/twin_panel.py.
+The Digital Twin panel has its own file: twin/charts/twin_panel.py, with the same colours and names: measurement in
+INK, free twin (inputs only) in TWIN, twin synced to the camera in AMBER dashed, setpoints in RED dashed. Compare puts
+each measurement against the free twin only (the synced one copies the camera, so it compares nothing).
 """
 from digital_twin_modeler import Chart, Dashboard, Trace
 
@@ -31,12 +33,11 @@ def build_playback_dashboard(machine="mit") -> Dashboard:
 
     dashboard.add_section("Fiber Quality")
     dashboard.add_chart(Chart("Diameter", "mm", traces=[
-        Trace("camera", "diameter_mm", GREY, views=DEVICE, hold=True),
+        Trace("camera", "diameter_mm", GREY, views=("real",), hold=True),
         Trace("camera (5 s mean)", "diameter_mm", INK, views=DEVICE, hold=True, smooth=5.0),
-        Trace("calibrator", "ig_mm_mean_window", INDIGO, style="dashed", views=DEVICE),
-        Trace("twin (inputs only)", "fiber_diameter_mm_twin", AMBER, views=("twin",)),
-        Trace("twin (inputs only)", "fiber_diameter_mm_twin", AMBER, views=("compare",), unless="fiber_diameter_mm_sync"),
-        Trace("twin (synced)", "fiber_diameter_mm_sync", TWIN, views=BOTH),
+        Trace("calibrator", "ig_mm_mean_window", INDIGO, style="dashed", views=("real",)),
+        Trace("twin", "fiber_diameter_mm_twin", TWIN, views=BOTH),
+        Trace("twin (synced)", "fiber_diameter_mm_sync", AMBER, style="dashed", views=("twin",)),
         Trace("setpoint", ("diameter_setpoint_logged_mm", "target_diameter_mm"), RED, style="dashed", merge=True),
     ]))
 
@@ -52,7 +53,7 @@ def build_playback_dashboard(machine="mit") -> Dashboard:
     dashboard.add_chart(Chart("Duty cycles", "%", traces=[
         Trace("heater", ("heater_duty_pct", "heater_duty"), RED, views=DEVICE),
         Trace("spooler", "spooler_duty_pct", BLUE, views=DEVICE, hold=True),
-        Trace("fan", ("fan_duty_logged_pct", "fan_duty_pct", "fan_duty"), CYAN, views=DEVICE, hold=True),
+        Trace("fan", ("fan_duty_logged_pct", "fan_duty_pct", "fan_duty"), CYAN, views=("real",), hold=True),
         Trace("heater (twin)", "heater_duty_pct_twin", RED, style="dashed", views=BOTH),
         Trace("spooler (twin)", "spooler_duty_pct_twin", BLUE, style="dashed", views=BOTH),
     ]))
@@ -75,7 +76,7 @@ def build_reaction_dashboard(machine="mit") -> Dashboard:
         return Trace(label, source, INK, smooth=SMOOTH_S, role="physical", **options)
 
     def free(source):
-        return Trace("twin free", source, BLUE, role="twin")
+        return Trace("twin", source, TWIN, role="twin")
 
     dashboard = Dashboard(f"FrED failure reaction ({machine})").add_view("reaction", "Failure Reaction")
     dashboard.add_section("Failure Reaction")
@@ -93,5 +94,5 @@ def build_reaction_dashboard(machine="mit") -> Dashboard:
         physical("diameter_mm", label="camera (5 s mean)", hold=True, above=0.05),
         Trace("IG-028 (5 s mean)", "ig_mm_mean_window", CYAN, style="dashed", above=0.1, smooth=SMOOTH_S, role="physical"),
         free("fiber_diameter_mm_twin"),
-        Trace("twin synced", "fiber_diameter_mm_sync", AMBER, style="dashed")]))
+        Trace("twin (synced)", "fiber_diameter_mm_sync", AMBER, style="dashed")]))
     return dashboard

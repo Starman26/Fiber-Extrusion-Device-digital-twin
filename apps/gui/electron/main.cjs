@@ -28,6 +28,16 @@ const createWindow = (url) => {
       nodeIntegration: false
     }
   })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return
+    console.error(`[window] render process gone: ${details.reason} (code ${details.exitCode})`)
+    dialog.showMessageBox(win, {
+      type: 'error',
+      message: 'The window stopped working',
+      detail: `Reason: ${details.reason} (code ${details.exitCode}). Recorded runs stay in outputs/.`,
+      buttons: ['Reload', 'Close']
+    }).then(({ response }) => (response === 0 ? win.reload() : win.close()))
+  })
   win.loadURL(url)
 }
 

@@ -559,7 +559,7 @@ body,
   display: flex;
   flex-direction: column;
   overflow: auto;
-  padding: 0 16px 16px;
+  padding: 0 16px;
   border-left: 1px solid var(--divider);
   background: #fff;
 }
@@ -639,18 +639,39 @@ body,
   color: var(--muted);
 }
 
-.playback-twin-setup .diameter-line .gui-toggle {
+.playback-twin-setup .diameter-line .gui-toggle,
+.playback-twin-setup .extrusion-line .gui-toggle {
   cursor: default;
 }
 
-.playback-twin-setup > .gui-block:first-of-type {
+/* Sidebar view tabs stay on top, the FrED connection at the foot */
+.playback-twin-setup .side-head {
   position: sticky;
   top: 0;
   z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0 -16px;
-  padding: 12px 16px 8px;
+  padding: 8px 16px;
   background: #fff;
 }
+
+.playback-twin-setup .side-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin: auto -16px 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--divider);
+  background: #fff;
+}
+
+.side-foot p { margin: 0 0 8px; }
+.playback-twin-setup .side-foot .gui-label { white-space: normal; }
+.side-connect { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.playback-twin-setup .side-foot .side-target { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-connect .fred-mode { margin: 0; }
 
 .fred-kpis {
   display: grid;
@@ -2716,9 +2737,9 @@ body,
 .chart-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
+  justify-content: flex-start; /* the readouts sit right after the title, not at the far right */
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 4px 16px;
   margin-bottom: 4px;
 }
 
@@ -3113,13 +3134,17 @@ body,
 
 .reaction-table-wrap {
   overflow-x: auto;
-  padding: 8px 4px 0;
+  margin-top: 12px;
+  padding: 12px 4px 0;
+  border-top: 1px solid var(--divider); /* sets the table apart from the charts above */
 }
 
 .reaction-table {
   width: 100%;
   border-collapse: collapse;
+  font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums; /* digits line up in every column */
 }
 
 .reaction-table caption {
@@ -3156,7 +3181,11 @@ body,
 }
 
 .reaction-table td {
-  font-family: var(--mono);
+  font-family: inherit;
+}
+
+.failure-reaction-table {
+  padding-top: 4px;
 }
 
 .reaction-phys {
@@ -4588,8 +4617,8 @@ body,
 }
 
 .playback-twin-setup .field-input.setup-target {
-  flex-basis: 12rem;
-  width: 12rem;
+  flex: 1;
+  width: auto;
 }
 
 .playback-twin-setup .gui-row {
@@ -4852,9 +4881,9 @@ body:has(.code-drawer.resizing) {
 .twin-version-pill {
   height: 20px;
   padding: 0 8px;
-  border: 1px solid #c4c4c9;
+  border: 1px solid transparent;
   border-radius: 999px;
-  background: #fff;
+  background: transparent;
   color: #3a3a3a;
   font: 500 11px/18px var(--mono);
   white-space: nowrap;
@@ -4863,15 +4892,16 @@ body:has(.code-drawer.resizing) {
 
 .twin-version-pill:hover,
 .twin-version-pill[aria-expanded='true'] {
-  border-color: #4a4a50;
+  background: #ececee;
 }
 
 .twin-version-pill.muted {
   color: var(--muted);
-  border-style: dashed;
 }
 
-span.twin-version-pill {
+span.twin-version-pill,
+span.twin-version-pill:hover {
+  background: transparent;
   cursor: default;
 }
 
@@ -5054,19 +5084,82 @@ span.twin-version-pill {
   margin: 0;
 }
 
-.wf-page {
+/* Workflows tab: the list in a centered column, the open workflow as a full width sub view */
+.wf-home {
   display: flex;
-  gap: 24px;
-  align-items: flex-start;
+  flex-direction: column;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
   min-width: 0;
 }
 
-.wf-list-pane {
+.wf-intro { margin: 2px 0 16px; }
+
+.wf-sub {
   display: flex;
-  flex: 0 0 280px;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
 }
+
+/* An open workflow fills the page: no padding or scroll of its own, the canvas and the side panel scroll */
+.ai-main:has(> .wf-sub) { padding: 0; overflow: hidden; }
+
+/* Sub top bar of the open workflow: back, name, machine, agent and the actions in one row */
+.wf-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--divider);
+  background: #f2f2f4;
+  font-size: 0.8rem;
+}
+
+.wf-subbar .ai-input,
+.wf-subbar select { width: auto; height: 28px; font-size: 0.78rem; }
+.wf-subbar .ai-btn { height: 28px; }
+.wf-subbar-sep { width: 1px; height: 18px; margin: 0 4px; background: var(--divider); }
+
+.wf-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.wf-notes .ai-note { margin: 0; }
+
+.wf-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 0.85rem;
+}
+
+.wf-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px 0 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #647089);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wf-back:hover { border-color: var(--divider); color: var(--text); }
+.wf-back svg { width: 14px; height: 14px; }
+.wf-crumb-sep { color: #c4c4c9; }
+.wf-crumb-name { color: var(--text); }
 
 .wf-group { margin-bottom: 10px; }
 
@@ -5086,21 +5179,13 @@ span.twin-version-pill {
   text-align: left;
 }
 
-.wf-item { cursor: pointer; }
+.wf-item { position: relative; padding-right: 28px; cursor: pointer; }
+.wf-item-open { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); color: #9aa1ad; font-size: 1.1rem; }
+.wf-item:hover .wf-item-open { color: var(--text); }
 .wf-item:hover { background: #f6f6f8; }
 .wf-item.on { background: var(--accent-soft); }
 .wf-item-name { font-size: 0.85rem; }
 .wf-runs-head { margin-top: 22px; }
-
-.wf-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.wf-welcome { padding: 24px 0; }
 
 .wf-toolbar {
   display: flex;
@@ -5138,9 +5223,9 @@ span.twin-version-pill {
 
 .wf-work {
   display: flex;
-  gap: 14px;
+  flex: 1;
   align-items: stretch;
-  min-height: 420px;
+  min-height: 0;
 }
 
 .wf-canvas {
@@ -5149,23 +5234,59 @@ span.twin-version-pill {
   min-width: 0;
   overflow: auto;
   padding: 22px 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background:
-    linear-gradient(90deg, rgba(0, 0, 0, 0.035) 1px, transparent 1px) 0 0 / 20px 20px,
-    linear-gradient(rgba(0, 0, 0, 0.035) 1px, transparent 1px) 0 0 / 20px 20px,
-    #fbfbfc;
+  /* The lane of steps sits in the middle of the canvas height (safe: stays reachable when taller than it) */
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  background: #fff;
 }
 
 .wf-lane {
   display: flex;
-  align-items: flex-start;
-  min-height: 150px;
-  width: max-content;
-  padding-right: 24px;
+  flex-direction: column;
+  gap: 36px;
+  flex: none;
+  box-sizing: content-box;
+  margin: 0 auto;
+  padding: 0 34px;
 }
 
+/* One row of the serpentine; .rev runs right to left. The wire of a row is 32 px under its top. */
+.wf-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+
+.wf-row.rev { flex-direction: row-reverse; }
+.wf-row.rev .wf-slot { flex-direction: row-reverse; }
+
 .wf-slot { display: flex; align-items: flex-start; }
+
+/* Wire stub that starts a row after a U turn */
+.wf-lead { position: relative; flex: none; width: 28px; height: 52px; margin-top: 6px; }
+
+/* U turn from the end of a row down to the start of the next: on the right after a left to right row, on the left
+   after a right to left one. It spans from this row's wire to the next row's wire, whatever the rows' heights. */
+.wf-turn {
+  position: absolute;
+  top: 31px;
+  bottom: -69px;
+  right: -30px;
+  width: 30px;
+  border: 2px solid #c9c9ce;
+  border-left: 0;
+  border-radius: 0 28px 28px 0;
+  pointer-events: none;
+}
+
+.wf-row.rev .wf-turn {
+  right: auto;
+  left: -30px;
+  border-left: 2px solid #c9c9ce;
+  border-right: 0;
+  border-radius: 28px 0 0 28px;
+}
 
 .wf-node {
   position: relative;
@@ -5272,6 +5393,8 @@ span.twin-version-pill {
 }
 .wf-gap.last .wf-wire { right: 50%; }
 .wf-gap.last .wf-wire::after { content: ''; position: absolute; right: -1px; top: -4px; border: 5px solid transparent; border-left-color: #c9c9ce; }
+.wf-row.rev .wf-gap.last .wf-wire { right: 0; left: 50%; }
+.wf-row.rev .wf-gap.last .wf-wire::after { right: auto; left: -1px; border-left-color: transparent; border-right-color: #c9c9ce; }
 .wf-gap.hot .wf-wire { background: var(--accent); height: 3px; }
 
 .wf-plus {
@@ -5330,10 +5453,60 @@ span.twin-version-pill {
 
 .wf-empty { margin: 40px 20px; color: var(--muted); font-size: 0.8rem; }
 
-.wf-side {
-  flex: 0 0 300px;
+.wf-bottom {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 24px;
+  max-height: 38vh;
   min-width: 0;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--divider);
+  background: #fff;
+  overflow-y: auto;
+  position: relative;
 }
+
+.wf-bottom.sized { max-height: none; }
+
+/* Top edge of the bottom bar: drag up to make it taller */
+.wf-bottom-grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  cursor: ns-resize;
+  z-index: 2;
+  touch-action: none;
+}
+
+.wf-bottom-grip:hover,
+.wf-resizing .wf-bottom-grip { background: linear-gradient(var(--accent, #5b5bd6) 0 2px, transparent 2px); }
+body.wf-resizing { cursor: ns-resize; user-select: none; }
+
+/* In the bottom bar the editor lays its fields side by side; title and hint take a row of their own */
+.wf-bottom .wf-editor {
+  flex: 1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 20px;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.wf-bottom .wf-editor > * { flex: 0 1 280px; min-width: 0; }
+.wf-bottom .wf-editor > .wf-editor-head,
+.wf-bottom .wf-editor > .wf-editor-title { flex: 0 0 auto; align-self: center; }
+.wf-bottom .wf-editor > .wf-hint:first-of-type { flex: 1 1 300px; align-self: center; }
+.wf-bottom .wf-run { flex: 0 1 42%; min-width: 280px; padding-left: 20px; border-left: 1px solid var(--divider); }
+.wf-bottom .wf-log { max-height: 26vh; }
 
 .wf-editor {
   display: flex;
@@ -5384,3 +5557,49 @@ span.twin-version-pill {
 .wf-log li { display: flex; gap: 10px; }
 .wf-log li.bad { color: var(--health); }
 .wf-log-t { flex: 0 0 44px; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; text-align: right; }
+
+.crash { padding: 48px 32px; max-width: 900px; margin: 0 auto; font-family: Inter, sans-serif; color: #1f1f1f; }
+.crash h1 { font-size: 20px; font-weight: 500; }
+.crash p { color: #6b6b6b; font-size: 13px; }
+.crash pre { max-height: 50vh; overflow: auto; padding: 12px; background: #f6f6f6; border-radius: 8px; font-size: 12px; white-space: pre-wrap; user-select: text; }
+.crash-actions { display: flex; gap: 8px; }
+
+.figure { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; background: #fff; }
+.figure-stage { position: relative; flex: 1; min-height: 0; width: 100%; }
+.figure-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.figure-shadow { position: absolute; left: 50%; bottom: 3%; width: 32%; height: 5%; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(90, 80, 140, 0.16), transparent); }
+.figure-region { position: absolute; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: #b4b4bc; pointer-events: none; transition: color 0.6s; }
+.figure-region strong { font-size: 18px; font-weight: 400; color: #1f1f26; font-variant-numeric: tabular-nums; }
+.figure-region em { font-style: normal; font-size: 12px; color: rgba(44, 34, 84, 0.6); font-variant-numeric: tabular-nums; }
+.figure-region small { font-size: 11px; color: #7a7a84; }
+.figure-region.on { color: #1f1f26; }
+.figure-region.thermal { top: 14px; left: 50%; transform: translateX(-50%); align-items: center; }
+.figure-region.winding { bottom: 12%; left: 24px; }
+.figure-region.diameter { bottom: 12%; right: 24px; align-items: flex-end; }
+.side-tabs { flex: 1; min-width: 0; }
+.side-tabs button { flex: 1; justify-content: center; font-size: 12px; }
+.observer { margin: auto 0; } /* centered in the height of the sidebar (auto margins stay scrollable) */
+.observer > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ececf0; }
+.observer dt { font-size: 13px; color: #7a7a84; }
+.observer dd { margin: 0; text-align: right; }
+.observer strong { font-size: 20px; font-weight: 400; color: #1f1f26; font-variant-numeric: tabular-nums; }
+.observer strong.observer-text { font-size: 14px; }
+.observer span { font-size: 12px; color: #7a7a84; }
+.observer small { display: block; font-size: 11px; color: #7a7a84; font-variant-numeric: tabular-nums; }
+.chart-hint { margin: 8px 4px 0; font-size: 12px; color: #7a7a84; }
+.figure-problem { position: absolute; inset: 40% 24px auto; text-align: center; font-size: 12px; color: #7a7a84; }
+.figure-caption { display: flex; flex-direction: column; align-items: center; padding: 4px 0 14px; }
+.figure-caption strong { font-size: 28px; font-weight: 400; color: #1f1f26; font-variant-numeric: tabular-nums; }
+.figure-caption span { font-size: 13px; color: #7a7a84; }
+.wf-home .wf-run { margin-top: 22px; }
+
+/* Twin controls and Observer readings sit in the middle of the sidebar height; the foot then stays at the bottom */
+.playback-twin-setup .side-body { display: flex; flex-direction: column; gap: 6px; margin: auto 0; }
+.playback-twin-setup :is(.side-body, .observer) + .side-foot { margin-top: 0; }
+
+/* Lighter, thinner looking dividers between the twin controls (after the darker PlayBack rule) */
+.playback .playback-twin-setup .side-body .gui-block { border-top-color: #ececf0; }
+
+/* Start/Stop close loop at the right end of their heading, so the buttons of every block line up */
+.playback-twin-setup .gui-head .loop-btn { margin-left: auto; }
+.playback-twin-setup .gui-head .loop-btn + .gui-chevron { margin-left: 4px; }

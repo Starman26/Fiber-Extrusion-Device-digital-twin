@@ -3,13 +3,16 @@ import { createPortal } from 'react-dom'
 import DiameterGauge from './DiameterGauge.jsx'
 import RangeCutter from './RangeCutter.jsx'
 import TemperatureHeatmap, { sessionStats } from './TemperatureHeatmap.jsx'
-import TwinCharts, { CHART_VIEWS, CodeButton, useChartSpec, useTwinCharts } from './TwinCharts.jsx'
+import TwinCharts, { CodeButton, useChartSpec, useTwinCharts } from './TwinCharts.jsx'
 import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
 import ChartFocus from './ChartFocus.jsx'
+import ProcessFigure from './ProcessFigure.jsx'
+import { isShadowed } from '../chartSpec.js'
 import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFred, startLive } from '../liveTwin.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
 import { faultLabel, useFaults } from '../faults.js'
 import { fetchTwinVersion } from '../twinVersion.js'
+import { LIVE_ROWS, liveStore } from '../liveStore.js'
 import { TwinVersionBadge } from './TwinVersion.jsx'
 
 const MODES = [['closed', 'Close loop'], ['open', 'Open loop'], ['off', 'Off']]
@@ -72,32 +75,6 @@ function modeOf(closed, open, raw) {
   return 'off'
 }
 
-function liveStore(head) {
-  const store = { id: head.id, machine: head.machine, groups: head.groups, t_end: head.t_end, t: [], series: {}, labels: [], last: null }
-  store.push = (msg) => {
-    const row = msg.row
-    const n = store.t.length
-    for (const key of Object.keys(row)) {
-      if (!store.series[key]) store.series[key] = new Array(n).fill(null)
-      store.series[key].push(row[key])
-    }
-    for (const key of Object.keys(store.series)) if (store.series[key].length < n + 1) store.series[key].push(null)
-    store.t.push(msg.t)
-    if (msg.label !== store.last) { store.labels.push({ t: msg.t, label: msg.label }); store.last = msg.label }
-  }
-  store.toData = (tail = {}) => {
-    const series = {}
-    for (const [key, values] of Object.entries(store.series)) series[key] = values.slice()
-    const t = store.t.slice()
-    return {
-      ok: true, format: 'twin', model: 'twin', machine: store.machine, id: store.id, live: true, events: [], epoch_start: null,
-      groups: store.groups, t, series, labels: store.labels.slice(), rows: t.length, duration: t.length ? t[t.length - 1] - t[0] : 0,
-      ...tail,
-    }
-  }
-  return store
-}
-
 function indexAt(times, time) {
   if (!times?.length) return 0
   let lo = 0
@@ -146,8 +123,8 @@ function twinHeatSession(data, source = 'real') {
 
 function heatScale(session) {
   const stats = sessionStats(session)
-  const setpoints = session.setpoint.filter(Number.isFinite)
-  const target = setpoints.length ? Math.max(...setpoints) : stats.cMax
+  let target = -Infinity
+  for (const value of session.setpoint) if (Number.isFinite(value) && value > target) target = value
   const max = Math.min(100, Math.max(stats.cMax, target))
   const min = Math.min(stats.cMin, max - 8)
   return { min, max }
@@ -168,6 +145,12 @@ function seriesValues(series, ...names) {
 
 function diameterTraces(series) {
   if (!series) return []
+  if (!isShadowed(series)) {
+    return [
+      { name: 'Twin camera', values: seriesValues(series, 'diameter_mm'), color: CAMERA },
+      { name: 'Without failure', values: series.fault?.some(Boolean) ? seriesValues(series, 'diameter_mm_healthy') : null, color: TWIN_FREE },
+    ].filter((trace) => trace.values)
+  }
   return [
     { name: 'Camera', values: seriesValues(series, 'diameter_mm', 'measured_diameter'), color: CAMERA },
     { name: 'IG-028 (extra)', values: seriesValues(series, 'ig_mm_mean_window'), color: IG, min: 0.1 },
@@ -208,7 +191,7 @@ function Block({ title, children, action = null }) {
 
 function LoopButton({ on, onClick }) {
   return (
-    <button type="button" className={`playback-pill${on ? ' active' : ''}`} aria-pressed={on} onClick={onClick}>
+    <button type="button" className={`playback-pill loop-btn${on ? ' active' : ''}`} aria-pressed={on} onClick={onClick}>
       {on ? 'Stop close loop' : 'Start close loop'}
     </button>
   )
@@ -716,7 +699,7 @@ function FiberPhase({ data, canLabel, note, onPhase }) {
 const FAULT_STATUS = { queued: 'Queued', active: 'Active', done: 'Done', cancelled: 'Cancelled' }
 const mmss = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '—')
 
-function FailurePanel({ queue, note, canPhysical, physicalWhy, now, onSend, onCancel }) {
+function FailurePanel({ queue, note, twinOnly = false, canPhysical, physicalWhy, now, onSend, onCancel }) {
   const [kind, setKind] = useState('')
   const [inTwin, setInTwin] = useState(true)
   const [physical, setPhysical] = useState(true)
@@ -724,7 +707,7 @@ function FailurePanel({ queue, note, canPhysical, physicalWhy, now, onSend, onCa
   const item = catalog.find((f) => f.id === kind)
   const physicalOk = canPhysical && item?.physical
   const physicalOff = !canPhysical ? physicalWhy : !item ? 'Pick a failure to enable the physical FrED' : !item.physical ? 'This failure exists only in the twin' : ''
-  const options = catalog.map((f) => [f.id, `${f.group} · ${f.label}${f.physical ? '' : ' (twin only)'}`])
+  const options = catalog.map((f) => [f.id, `${f.group} · ${f.label}${f.physical || twinOnly ? '' : ' (twin only)'}`])
   const send = () => {
     if (!kind) return
     onSend(kind, { twin: inTwin || !physicalOk || !physical, physical: Boolean(physicalOk && physical) })
@@ -737,13 +720,17 @@ function FailurePanel({ queue, note, canPhysical, physicalWhy, now, onSend, onCa
       <div className="gui-row">
         <Pick label="Failure" value={kind} options={options} onChange={setKind} width="100%" placeholder="Select" />
       </div>
-      <div className="gui-row failure-targets">
-        <label className="twin-inline"><input type="checkbox" checked={inTwin} onChange={(e) => setInTwin(e.target.checked)} /> <span>In the twin</span></label>
-        <label className="twin-inline" title={physicalOk ? 'The real machine reproduces it (needs “Allow fault injection” ticked on the FrED)' : physicalOff}>
-          <input type="checkbox" checked={Boolean(physicalOk && physical)} disabled={!physicalOk} onChange={(e) => setPhysical(e.target.checked)} /> <span>In the physical FrED</span>
-        </label>
-      </div>
-      {physicalOff && <p className="gui-label">Physical FrED: {physicalOff}</p>}
+      {!twinOnly && (
+        <>
+          <div className="gui-row failure-targets">
+            <label className="twin-inline"><input type="checkbox" checked={inTwin} onChange={(e) => setInTwin(e.target.checked)} /> <span>In the twin</span></label>
+            <label className="twin-inline" title={physicalOk ? 'The real machine reproduces it (needs “Allow fault injection” ticked on the FrED)' : physicalOff}>
+              <input type="checkbox" checked={Boolean(physicalOk && physical)} disabled={!physicalOk} onChange={(e) => setPhysical(e.target.checked)} /> <span>In the physical FrED</span>
+            </label>
+          </div>
+          {physicalOff && <p className="gui-label">Physical FrED: {physicalOff}</p>}
+        </>
+      )}
       <div className="gui-row">
         <button type="button" className="playback-pill active" disabled={!kind} onClick={send}>Send failure</button>
         <span className="gui-label">Starts 10–20 s after sending, lasts 2–4 min (random). Labelled by itself.</span>
@@ -883,9 +870,70 @@ function Pid({ children }) {
   )
 }
 
+// label, unit, digits, columns, the twin's column, the columns of its setpoint, smallest reading that is not "no fiber"
+const OBSERVED = [
+  ['Temperature', '°C', 1, ['temperature_filtered_C', 'measured_temperature'], 'temperature_filtered_C_twin', ['target_temperature_C', 'temperature_setpoint']],
+  ['Diameter', 'mm', 3, ['diameter_mm', 'measured_diameter'], 'fiber_diameter_mm_twin', ['target_diameter_mm', 'diameter_setpoint'], 0.05],
+  ['IG-028 (extra)', 'mm', 3, ['ig_mm_mean_window'], null, [], 0.1],
+  ['Spool', 'rpm', 1, ['spooler_rpm', 'measured_rpm'], 'spooler_rpm_twin', ['motor_setpoint_rpm', 'rpm_setpoint', 'spooler_setpoint_rpm']],
+  ['Extrusion', 'rpm', 2, ['extrusion_motor_rpm', 'feed_rpm', 'extruder_rpm_logged'], null, []],
+  ['Heater duty', '%', 0, ['heater_duty_pct', 'heater_duty'], 'heater_duty_pct_twin', []],
+  ['Motor duty', '%', 0, ['spooler_duty_pct', 'motor_duty'], 'spooler_duty_pct_twin', []],
+  ['Fan', '%', 0, ['fan_duty_pct', 'fan_duty', 'fan_duty_logged_pct'], null, []],
+]
+
+/** Only readings: each variable at the selected row, with its setpoint and what it is compared with. */
+function Observer({ data, idx }) {
+  if (!data?.t?.length) return <section className="gui-block"><p className="gui-label">Run the twin, or connect to the FrED, to see readings.</p></section>
+  const i = Math.min(idx, data.t.length - 1)
+  const at = (names) => {
+    for (const name of names) {
+      const v = data.series[name]?.[i]
+      if (Number.isFinite(v)) return v
+    }
+    return NaN
+  }
+  const shadowed = isShadowed(data.series)
+  const failed = !shadowed && data.series.fault?.some(Boolean)
+  const fault = data.series.fault?.[i]
+  return (
+    <dl className="observer">
+      {OBSERVED.filter(([, , , names]) => names.some((name) => data.series[name])).map(([label, unit, digits, names, twin, setpoints, floor]) => {
+        const text = (v) => (!Number.isFinite(v) ? '—' : floor && v <= floor ? 'no fiber' : v.toFixed(digits))
+        const value = at(names)
+        const target = at(setpoints)
+        const notes = [
+          target > 0 && `target ${target.toFixed(digits)}`,
+          shadowed && twin && `twin ${text(at([twin]))}`,
+          failed && data.series[`${names[0]}_healthy`] && `without failure ${text(at([`${names[0]}_healthy`]))}`,
+        ].filter(Boolean)
+        return (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <strong>{text(value)}</strong>{floor && !(value > floor) ? null : <span> {unit}</span>}
+              {notes.length > 0 && <small>{notes.join(' · ')}</small>}
+            </dd>
+          </div>
+        )
+      })}
+      <div>
+        <dt>Failure</dt>
+        <dd><strong className="observer-text">{fault ? faultLabel(fault) : 'none'}</strong></dd>
+      </div>
+      <div>
+        <dt>Time</dt>
+        <dd><strong>{mmss(data.t[i])}</strong></dd>
+      </div>
+    </dl>
+  )
+}
+
+const SIDE_VIEWS = [['twin', 'Digital Twin'], ['real', 'Physical'], ['failure', 'Failure'], ['observer', 'Observer']]
+
 const TWIN_READOUT_KEY = 'twin-readout'
 
-function TwinReadout({ data, idx }) {
+function TwinReadout({ data, idx, fred = false }) {
   const [shown, setShown] = useState(() => {
     try { return localStorage.getItem(TWIN_READOUT_KEY) !== 'hidden' } catch { return true }
   })
@@ -895,9 +943,20 @@ function TwinReadout({ data, idx }) {
     const v = values[Math.min(idx, values.length - 1)]
     return Number.isFinite(v) ? v : NaN
   }
+  const alone = data ? !isShadowed(data.series) : !fred
   const ig = at('ig_mm_mean_window')
   const cam = at('diameter_mm')
-  const items = [
+  const failed = alone && Boolean(data?.series.fault?.some(Boolean))
+  const fault = data?.series?.fault?.[Math.min(idx, data.t.length - 1)]
+  const withoutFailure = (name, digits) => (failed ? ` / ${fmt(at(`${name}_healthy`), digits)}` : '')
+  const items = alone ? [
+    { name: `D Twin camera${failed ? ' / without failure' : ''}`, value: `${fmt(cam)}${withoutFailure('diameter_mm')}`, unit: 'mm' },
+    { name: 'D Twin fiber', value: fmt(at('fiber_diameter_mm')), unit: 'mm' },
+    { name: `Temperature twin${failed ? ' / without failure' : ''}`, value: `${fmt(at('temperature_filtered_C'), 1)}${withoutFailure('temperature_filtered_C', 1)}`, unit: '°C' },
+    { name: `Heater duty${failed ? ' / without failure' : ''}`, value: `${fmt(at('heater_duty_pct'), 1)}${withoutFailure('heater_duty_pct', 1)}`, unit: '%' },
+    { name: `Spool twin${failed ? ' / without failure' : ''}`, value: `${fmt(at('spooler_rpm'), 1)}${withoutFailure('spooler_rpm', 1)}`, unit: 'rpm' },
+    ...(failed ? [{ name: 'Failure now', value: fault ? faultLabel(fault) : 'none', unit: '' }] : []),
+  ] : [
     { name: 'D Camera (real)', value: cam > 0.05 ? fmt(cam) : Number.isFinite(cam) ? 'no fiber' : '—', unit: cam > 0.05 ? 'mm' : '' },
     ...(Number.isFinite(ig) ? [{ name: 'D IG-028 (extra)', value: ig > 0.1 ? fmt(ig) : 'no fiber', unit: ig > 0.1 ? 'mm' : '' }] : []),
     { name: 'D Twin, inputs only', value: fmt(at('fiber_diameter_mm_twin')), unit: 'mm' },
@@ -937,7 +996,7 @@ function TwinReadout({ data, idx }) {
   )
 }
 
-export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null }) {
+export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null, onFredOn = () => {} }) {
   const [form, setForm] = useState(DEFAULTS)
   const [changes, setChanges] = useState([])
   const [draft, setDraft] = useState({ t: '', key: '', value: '', label: '' })
@@ -949,6 +1008,8 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const [fredTarget, setFredTarget] = useState(() => { try { return localStorage.getItem(FRED_KEY) || '' } catch { return '' } })
   const [fredOn, setFredOn] = useState(false)
   const [fredMode, setFredMode] = useState('watch') // 'watch' | 'control'
+  // The tab bar shows Physical Device and Compare only while the FrED is connected
+  useEffect(() => { onFredOn(fredOn) }, [fredOn]) // eslint-disable-line react-hooks/exhaustive-deps
   const [actStatus, setActStatus] = useState(null)
   const [saveAsk, setSaveAsk] = useState(null)
   const [saveNote, setSaveNote] = useState('')
@@ -971,7 +1032,12 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const [chartCodeOpened, setChartCodeOpened] = useState(false) // stays mounted so unsaved edits survive closing it
   const [chartFocus, setChartFocus] = useState(null) // chart the code cursor is in
   const r = useTwinCharts(data, charts.spec)
-  const viewTitle = CHART_VIEWS.find((item) => item.id === chartView)?.label || 'Physical Device'
+  // The sidebar has its own view; choosing a chart tab brings the matching one
+  const [side, setSide] = useState('twin')
+  const sides = SIDE_VIEWS.filter(([id]) => id !== 'real' || fredOn)
+  const shownSide = sides.some(([id]) => id === side) ? side : 'twin'
+  const sideTitle = SIDE_VIEWS.find(([id]) => id === shownSide)[1]
+  useEffect(() => { if (SIDE_VIEWS.some(([id]) => id === chartView)) setSide(chartView) }, [chartView])
   const num = (value) => (String(value).trim() === '' ? null : Number(value))
   const liveRef = useRef(null)
   const lastFeed = useRef(0.2)
@@ -1091,11 +1157,18 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const flush = (tail) => {
     const run = liveRef.current
     if (!run || !run.store.t.length) return
+    // a long run redraws less often (1 s at 8000 rows), and not at all without new rows
+    const now = performance.now()
+    if (!tail && (run.store.total === run.drawn || now - run.drawnAt < run.store.t.length / 8)) return
+    run.drawn = run.store.total
+    run.drawnAt = now
     const prevN = nRef.current
     const next = run.store.toData(tail)
     const n = next.t.length
     const follow = prevN === 0 || idxRef.current >= prevN - 2
-    const prevMax = prevN ? run.store.t[prevN - 1] : 0
+    const prevMax = prevN && run.shown ? run.shown[run.shown.length - 1] : 0
+    const looking = run.shown?.[idxRef.current]
+    run.shown = next.t
     nRef.current = n
     setData(next)
     const head = next.t[n - 1]
@@ -1104,6 +1177,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       return { t0: current.t0, t1, head: follow ? Math.min(head, t1) : current.head }
     })
     if (follow) r.setIdx(n - 1)
+    else if (n < prevN && looking !== undefined) r.setIdx(indexAt(next.t, looking))
   }
 
   const finish = (end) => {
@@ -1149,7 +1223,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       if (live.file) deleteRunFile(live.file).catch(() => {}) // no rows received
       return
     }
-    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.t.length, durationS: snap.duration, snap, stamp: new Date(), version: live.version })
+    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.rows, durationS: snap.duration, snap, stamp: new Date(), version: live.version })
   }
 
   const clearTwin = () => {
@@ -1168,6 +1242,8 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     setRunning(false)
     setPaused(false)
     setError('')
+    setFaultQueue([])
+    setFaultNote(null)
     const tEnd = Number(form.t_end) > 0.2 ? Number(form.t_end) : 600
     setCut({ t0: 0, t1: tEnd, head: 0 })
   }
@@ -1185,7 +1261,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       const msg = JSON.parse(event.data)
       if (live.cleared) return
       if (msg.ok === false) { setError(msg.error); finish({ stopped: true }); return }
-      if (msg.ok === true) { live.store = liveStore({ ...msg, id: `live-${id}` }); return }
+      if (msg.ok === true) { live.store = liveStore({ ...msg, id: `live-${id}` }, live.file ? LIVE_ROWS : Infinity); return }
       if (msg.row) { live.store?.push(msg); if (live.warned) { live.warned = false; setError('') } return }
       if (msg.actuate_sent) { setActStatus({ ok: true, text: `Sent: ${actuateText(msg.actuate_sent)} · waiting for the FrED…` }); return }
       if (msg.actuated) { setActStatus({ ok: true, applied: msg.actuated, text: `FrED applied: ${actuateText(msg.actuated)}` }); return }
@@ -1224,10 +1300,12 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     setRunning(true)
     setFredOn(true)
     setFredMode('watch')
+    setSide((current) => (current === 'twin' ? 'real' : current))
     setActStatus(null)
     setPhaseNote(null)
     setFaultQueue([])
     setFaultNote(null)
+    setSaveNote('')
     try {
       const { id, file } = await startFred(request)
       openLive(id).file = file
@@ -1284,6 +1362,9 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     if (liveRef.current) { resume(); return }
     setRunning(true)
     setError('')
+    setFaultQueue([])
+    setFaultNote(null)
+    setSaveNote('')
     try {
       const initial = {}
       for (const [key] of CHANGEABLE) initial[key] = MODE_KEYS.has(key) ? form[key] : num(form[key])
@@ -1309,12 +1390,14 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
 
   return (
     <div className="playback-twin with-gauge">
-      {barSlot && createPortal(
+      {barSlot && chartView !== 'figure' && createPortal(
         <CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />,
         barSlot,
       )}
       <div className="playback-twin-stage">
       <div className="playback-twin-body">
+      {chartView === 'figure' ? <ProcessFigure data={data} idx={statusIdx} /> : (
+      <>
       <DiameterGauge
         session={gaugeSession}
         cursor={cursor}
@@ -1356,8 +1439,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           ) : null}
         />
       </div>
+      </>
+      )}
       </div>
-      <TwinReadout data={data} idx={statusIdx} />
+      {chartView !== 'figure' && <TwinReadout data={data} idx={statusIdx} fred={fredOn} />}
       <footer className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`}>
         <RangeCutter
           min={tMin}
@@ -1368,9 +1453,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           onChange={onCut}
           open={dockOpen}
           onToggle={() => setDockOpen((value) => !value)}
-          // Start/End only for the twin alone, next to the view selector; a connected FrED runs live, nothing to cut
+          // Start/End only for the twin alone, next to the view selector, and not while it runs or a connected FrED
+          // runs live: there is nothing to cut until the run stops
           fieldsSlot={rangeSlot}
-          hideFields={fredOn}
+          hideFields={fredOn || running}
           actions={(
             <div className="playback-dock-actions">
               <button type="button" className="playback-pill playback-play" onClick={run} aria-pressed={running}>
@@ -1381,7 +1467,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
                 )}
                 {fredOn ? 'Disconnect' : (running ? 'Stop' : 'Run twin')}
               </button>
-              <button type="button" className="playback-pill" onClick={wholeSession}>Whole session</button>
+              {/* While the twin runs (or follows the FrED live) the range follows the run, so no Whole session */}
+              {!running && !fredOn && (
+                <button type="button" className="playback-pill" onClick={wholeSession}>Whole session</button>
+              )}
               {!running && (data || paused) && (
                 <button type="button" className="playback-pill" onClick={clearTwin}>Clear twin</button>
               )}
@@ -1399,81 +1488,47 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               <svg className="group-chevron prev" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              <span className="setup-rail-title">{viewTitle}</span>
+              <span className="setup-rail-title">{sideTitle}</span>
               {fredOn && <span className="setup-rail-live">Live</span>}
             </button>
           )}
-          {error && <p className="refresh-error playback-twin-error">{error}</p>}
-          {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
-          <section className="gui-block">
-            <div className="gui-head diameter-line">
-              <span className="gui-toggle">{viewTitle}</span>
-              {fredOn && (
-                <span className="fred-mode" role="group" aria-label="Watch or control the FrED">
-                  {[['watch', 'Watch'], ['control', 'Control']].map(([id, name]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`playback-pill${fredMode === id ? ' active' : ''}`}
-                      aria-pressed={fredMode === id}
-                      title={id === 'watch' ? 'Only see the machine and its twin' : 'Also send setpoints to the physical device'}
-                      onClick={() => { setFredMode(id); setActStatus(null) }}
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </span>
-              )}
-              <button
-                type="button"
-                className={`playback-pill setup-connect${fredOn ? ' active' : ''}`}
-                aria-pressed={fredOn}
-                aria-label={fredOn ? 'Disconnect' : 'Connect'}
-                title={fredOn ? 'Disconnect' : 'Connect'}
-                disabled={!fredOn && running}
-                onClick={fredOn ? disconnectFred : connectFred}
-              >
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M1.8 6.2a9 9 0 0 1 12.4 0M4.2 8.8a5.5 5.5 0 0 1 7.6 0M6.5 11.3a2.2 2.2 0 0 1 3 0M8 13.4v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-              {!fredOn && (
-                <input
-                  className="field-input setup-target"
-                  value={fredTarget}
-                  placeholder="Pi IP or session CSV"
-                  aria-label="Pi IP or session CSV"
-                  title="IP of the Raspberry Pi running the FrED 3.0 GUI with the twin (apps/fred3, port 5555), or the path of a session_<stamp>.csv to play it as if live"
-                  onChange={(e) => setFredTarget(e.target.value)}
-                />
-              )}
-              <button type="button" className="setup-fold" aria-expanded={true} aria-label="Collapse setup panel" title="Collapse setup panel" onClick={toggleSetup}>
-                <svg className="group-chevron" viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
+          <div className="side-head">
+            <div className="view-tabs side-tabs" role="tablist" aria-label="Sidebar view">
+              {sides.map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={shownSide === id} className={shownSide === id ? 'on' : ''} onClick={() => setSide(id)}>
+                  {label}
+                </button>
+              ))}
             </div>
-          </section>
-          {fredOn && chartView === 'failure' && (
+            <button type="button" className="setup-fold" aria-expanded={true} aria-label="Collapse setup panel" title="Collapse setup panel" onClick={toggleSetup}>
+              <svg className="group-chevron" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+          {shownSide === 'failure' && (fredOn || running || paused) && (
             <FailurePanel
               queue={faultQueue}
               note={faultNote}
-              canPhysical={fredMode === 'control' && !fredRequest(fredTarget).replay}
+              twinOnly={!fredOn}
+              canPhysical={fredOn && fredMode === 'control' && !fredRequest(fredTarget).replay}
               physicalWhy={fredRequest(fredTarget).replay ? 'Only with the real FrED, not a replayed CSV' : 'Switch to Control to inject failures in the real FrED'}
               now={data?.t?.length ? data.t[data.t.length - 1] : 0}
               onSend={sendFault}
               onCancel={endFault}
             />
           )}
-          {!fredOn && chartView === 'failure' && (
-            <section className="gui-block"><p className="gui-label">Connect to the FrED (or play a session CSV) to send failures.</p></section>
+          {shownSide === 'failure' && !(fredOn || running || paused) && (
+            <section className="gui-block"><p className="gui-label">Run the twin, or connect to the FrED, to send failures.</p></section>
           )}
-          {fredOn && <FiberPhase data={data} canLabel note={phaseNote} onPhase={sendPhase} />}
-          {fredOn && fredMode === 'control' && chartView !== 'failure' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
-          {fredOn ? (
-            <FredControls data={data} idx={statusIdx} target={fredTarget} view={chartView === 'failure' ? 'compare' : chartView} />
-          ) : (
-            <>
+          {shownSide === 'observer' && <Observer data={data} idx={statusIdx} />}
+          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel note={phaseNote} onPhase={sendPhase} />}
+          {fredOn && shownSide === 'real' && fredMode === 'control' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
+          {fredOn && (shownSide === 'real' || shownSide === 'twin') && (
+            <FredControls data={data} idx={statusIdx} target={fredTarget} view={shownSide === 'twin' ? 'twin' : chartView === 'compare' ? 'compare' : 'real'} />
+          )}
+          {!fredOn && shownSide === 'twin' && (
+            <div className="side-body">
           <div className="twin-dials">
             <Knob label="Temperature" unit="°C" min={0} max={160} value={form.temperature_setpoint} onChange={set('temperature_setpoint')} />
             <Knob
@@ -1484,14 +1539,23 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               step={0.01}
               value={form.feed_rpm}
               onChange={onFeed}
-              extra={(
-                <button type="button" className={`playback-pill${feedOn ? ' active' : ''}`} aria-pressed={feedOn} onClick={toggleFeed}>
-                  {feedOn ? 'Stop extrusion' : 'Start extrusion'}
-                </button>
-              )}
             />
             <Knob label="Fan duty" unit="%" min={0} max={100} value={form.fan_pwm} onChange={set('fan_pwm')} />
           </div>
+          {/* Same head as the loop blocks, so Start extrusion lines up with the Start close loop buttons */}
+          <section className="gui-block">
+            <div className="gui-head extrusion-line">
+              <span className="gui-toggle">Extrusion motor</span>
+              <button type="button" className={`playback-pill loop-btn${feedOn ? ' active' : ''}`} aria-pressed={feedOn} onClick={toggleFeed}>
+                {feedOn ? 'Stop extrusion' : 'Start extrusion'}
+              </button>
+              <span className="gui-chevron" aria-hidden="true" style={{ visibility: 'hidden', cursor: 'default' }}>
+                <svg className="group-chevron" viewBox="0 0 16 16">
+                  <path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                </svg>
+              </span>
+            </div>
+          </section>
           <Block
             title="Temperature"
             action={<LoopButton on={form.heater_mode === 'closed'} onClick={() => { const on = form.heater_mode !== 'closed'; set('heater_mode')(on ? 'closed' : 'off') }} />}
@@ -1550,8 +1614,56 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               </div>
             ))}
           </Block>
-            </>
+            </div>
           )}
+          <div className="side-foot">
+            {error && <p className="refresh-error">{error}</p>}
+            {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
+            <div className="side-connect">
+              <button
+                type="button"
+                className={`playback-pill setup-connect${fredOn ? ' active' : ''}`}
+                aria-pressed={fredOn}
+                aria-label={fredOn ? 'Disconnect' : 'Connect'}
+                title={fredOn ? 'Disconnect' : 'Connect'}
+                disabled={!fredOn && running}
+                onClick={fredOn ? disconnectFred : connectFred}
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M1.8 6.2a9 9 0 0 1 12.4 0M4.2 8.8a5.5 5.5 0 0 1 7.6 0M6.5 11.3a2.2 2.2 0 0 1 3 0M8 13.4v.1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {fredOn ? (
+                <>
+                  <span className="gui-label side-target" title={fredTarget}>FrED · {shortTarget(fredTarget)}</span>
+                  <span className="fred-mode" role="group" aria-label="Watch or control the FrED">
+                    {[['watch', 'Watch'], ['control', 'Control']].map(([id, name]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`playback-pill${fredMode === id ? ' active' : ''}`}
+                        aria-pressed={fredMode === id}
+                        title={id === 'watch' ? 'Only see the machine and its twin' : 'Also send setpoints to the physical device'}
+                        onClick={() => { setFredMode(id); setActStatus(null); if (id === 'control') setSide('real') }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </span>
+                </>
+              ) : (
+                <input
+                  className="field-input setup-target"
+                  value={fredTarget}
+                  placeholder="FrED: Pi IP or session CSV"
+                  aria-label="Pi IP or session CSV"
+                  title="IP of the Raspberry Pi running the FrED 3.0 GUI with the twin (apps/fred3, port 5555), or the path of a session_<stamp>.csv to play it as if live"
+                  onChange={(e) => setFredTarget(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !running) connectFred() }}
+                />
+              )}
+            </div>
+          </div>
       </aside>
       {saveAsk && <SaveRunDialog key={saveAsk.stamp.getTime()} ask={saveAsk} onClose={(message) => { setSaveAsk(null); setSaveNote(message || '') }} />}
     </div>

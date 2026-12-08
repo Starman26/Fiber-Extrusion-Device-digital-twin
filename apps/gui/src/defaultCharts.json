@@ -14,6 +14,10 @@
       {
         "id": "compare",
         "label": "Compare"
+      },
+      {
+        "id": "failure",
+        "label": "Failure"
       }
     ],
     "sections": [
@@ -63,7 +67,7 @@
                 ]
               },
               {
-                "label": "T filtered",
+                "label": "filtered",
                 "source": [
                   "temperature_filtered_C",
                   "measured_temperature"
@@ -146,6 +150,36 @@
                 "alone": [
                   "twin"
                 ]
+              },
+              {
+                "label": "temperature difference",
+                "source": [
+                  "temperature_filtered_C_change"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "failure"
+                ],
+                "alone": [
+                  "failure"
+                ]
+              },
+              {
+                "label": "heater duty difference",
+                "source": [
+                  "heater_duty_pct_change"
+                ],
+                "color": "#0f6e56",
+                "axis": "right",
+                "style": "line",
+                "views": [
+                  "failure"
+                ],
+                "alone": [
+                  "failure"
+                ]
               }
             ]
           }
@@ -190,8 +224,21 @@
                   "real",
                   "compare"
                 ],
+                "alone": [],
+                "above": 0.05
+              },
+              {
+                "label": "twin camera",
+                "source": [
+                  "diameter_mm",
+                  "measured_diameter"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [],
                 "alone": [
-                  "real",
+                  "twin",
                   "compare"
                 ],
                 "above": 0.05
@@ -215,25 +262,9 @@
                 "above": 0.1
               },
               {
-                "label": "twin (inputs only)",
+                "label": "twin",
                 "source": [
                   "fiber_diameter_mm_twin"
-                ],
-                "color": "#d08a00",
-                "axis": "left",
-                "style": "line",
-                "views": [
-                  "twin"
-                ],
-                "alone": [
-                  "twin",
-                  "compare"
-                ]
-              },
-              {
-                "label": "twin (synced to camera)",
-                "source": [
-                  "fiber_diameter_mm_sync"
                 ],
                 "color": "#7b3fa0",
                 "axis": "left",
@@ -245,6 +276,21 @@
                 "alone": [
                   "twin",
                   "compare"
+                ]
+              },
+              {
+                "label": "twin (synced)",
+                "source": [
+                  "fiber_diameter_mm_sync"
+                ],
+                "color": "#d08a00",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin"
+                ],
+                "alone": [
+                  "twin"
                 ]
               },
               {
@@ -290,6 +336,21 @@
                   "real",
                   "compare"
                 ]
+              },
+              {
+                "label": "diameter difference",
+                "source": [
+                  "diameter_mm_change"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "failure"
+                ],
+                "alone": [
+                  "failure"
+                ]
               }
             ]
           },
@@ -306,7 +367,7 @@
                   "spooler_rpm",
                   "measured_rpm"
                 ],
-                "color": "#1f5fbf",
+                "color": "#1a1a1a",
                 "axis": "left",
                 "style": "line",
                 "views": [
@@ -385,6 +446,36 @@
                 "alone": [
                   "twin"
                 ]
+              },
+              {
+                "label": "rpm difference",
+                "source": [
+                  "spooler_rpm_change"
+                ],
+                "color": "#1a1a1a",
+                "axis": "left",
+                "style": "line",
+                "views": [
+                  "failure"
+                ],
+                "alone": [
+                  "failure"
+                ]
+              },
+              {
+                "label": "motor duty difference",
+                "source": [
+                  "spooler_duty_pct_change"
+                ],
+                "color": "#0f6e56",
+                "axis": "right",
+                "style": "line",
+                "views": [
+                  "failure"
+                ],
+                "alone": [
+                  "failure"
+                ]
               }
             ]
           }
@@ -412,13 +503,10 @@
                 "style": "line",
                 "views": [
                   "twin",
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "alone": [
-                  "twin",
-                  "real",
-                  "compare"
+                  "twin"
                 ]
               },
               {
@@ -432,13 +520,10 @@
                 "style": "line",
                 "views": [
                   "twin",
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "alone": [
-                  "twin",
-                  "real",
-                  "compare"
+                  "twin"
                 ]
               }
             ]
@@ -485,12 +570,10 @@
                 "axis": "left",
                 "style": "line",
                 "views": [
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "alone": [
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "hold": true
               },
@@ -522,51 +605,16 @@
                 "axis": "left",
                 "style": "dashed",
                 "views": [
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "alone": [
-                  "real",
-                  "compare"
+                  "real"
                 ]
               },
               {
-                "label": "twin (inputs only)",
+                "label": "twin",
                 "source": [
                   "fiber_diameter_mm_twin"
-                ],
-                "color": "#d08a00",
-                "axis": "left",
-                "style": "line",
-                "views": [
-                  "twin"
-                ],
-                "alone": [
-                  "twin"
-                ]
-              },
-              {
-                "label": "twin (inputs only)",
-                "source": [
-                  "fiber_diameter_mm_twin"
-                ],
-                "color": "#d08a00",
-                "axis": "left",
-                "style": "line",
-                "views": [
-                  "compare"
-                ],
-                "alone": [
-                  "compare"
-                ],
-                "unless": [
-                  "fiber_diameter_mm_sync"
-                ]
-              },
-              {
-                "label": "twin (synced)",
-                "source": [
-                  "fiber_diameter_mm_sync"
                 ],
                 "color": "#7b3fa0",
                 "axis": "left",
@@ -578,6 +626,21 @@
                 "alone": [
                   "twin",
                   "compare"
+                ]
+              },
+              {
+                "label": "twin (synced)",
+                "source": [
+                  "fiber_diameter_mm_sync"
+                ],
+                "color": "#d08a00",
+                "axis": "left",
+                "style": "dashed",
+                "views": [
+                  "twin"
+                ],
+                "alone": [
+                  "twin"
                 ]
               },
               {
@@ -750,12 +813,10 @@
                 "axis": "left",
                 "style": "line",
                 "views": [
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "alone": [
-                  "real",
-                  "compare"
+                  "real"
                 ],
                 "hold": true
               },
@@ -926,11 +987,11 @@
                 "role": "physical"
               },
               {
-                "label": "twin free",
+                "label": "twin",
                 "source": [
                   "heater_duty_pct_twin"
                 ],
-                "color": "#1f5fbf",
+                "color": "#7b3fa0",
                 "axis": "left",
                 "style": "line",
                 "views": [
@@ -969,11 +1030,11 @@
                 "role": "physical"
               },
               {
-                "label": "twin free",
+                "label": "twin",
                 "source": [
                   "temperature_filtered_C_twin"
                 ],
-                "color": "#1f5fbf",
+                "color": "#7b3fa0",
                 "axis": "left",
                 "style": "line",
                 "views": [
@@ -1029,11 +1090,11 @@
                 "role": "physical"
               },
               {
-                "label": "twin free",
+                "label": "twin",
                 "source": [
                   "spooler_duty_pct_twin"
                 ],
-                "color": "#1f5fbf",
+                "color": "#7b3fa0",
                 "axis": "left",
                 "style": "line",
                 "views": [
@@ -1072,11 +1133,11 @@
                 "role": "physical"
               },
               {
-                "label": "twin free",
+                "label": "twin",
                 "source": [
                   "spooler_rpm_twin"
                 ],
-                "color": "#1f5fbf",
+                "color": "#7b3fa0",
                 "axis": "left",
                 "style": "line",
                 "views": [
@@ -1151,11 +1212,11 @@
                 "role": "physical"
               },
               {
-                "label": "twin free",
+                "label": "twin",
                 "source": [
                   "fiber_diameter_mm_twin"
                 ],
-                "color": "#1f5fbf",
+                "color": "#7b3fa0",
                 "axis": "left",
                 "style": "line",
                 "views": [
@@ -1167,7 +1228,7 @@
                 "role": "twin"
               },
               {
-                "label": "twin synced",
+                "label": "twin (synced)",
                 "source": [
                   "fiber_diameter_mm_sync"
                 ],
