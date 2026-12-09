@@ -1,5 +1,5 @@
 """The ORION id of this FrED: the `id` of the fred3 device in the bridge profile, which is the robot_id ORION routes by
-and the device the Digital Twin follows over MCP. By default it comes from this Raspberry Pi (fred_<last 8 hex of its
+and the device the Digital Twin follows over MCP. By default it comes from this Raspberry Pi (fred-<last 8 hex of its
 serial number>, else of /etc/machine-id), so two Pis never register the same id. Run with the bridge's Python
 (tools/fred.sh does).
 
@@ -30,7 +30,7 @@ def pi_id():
             text = found.group(1) if found else ""
         digits = re.sub(r"[^0-9a-fA-F]", "", text).lower()
         if len(digits) >= 8 and digits.strip("0"):
-            return "fred_" + digits[-8:]
+            return "fred-" + digits[-8:]
     return None
 
 

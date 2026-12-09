@@ -8,8 +8,9 @@
 #   fred id              the ORION id of this FrED (the device to follow in the Digital Twin over MCP)
 #   fred update [opts]   update from GitHub (update_pi.sh: --check, --plugin, --restart)
 #
-# The ORION id is fred_<last 8 hex of this Pi's serial number>, set on the profile's fred3 device before the bridge
-# starts (tools/fred_orion_id.py), so two Pis never register the same id.
+# The ORION id is fred-<last 8 hex of this Pi's serial number>, set on the profile's fred3 device before the bridge
+# starts (tools/fred_orion_id.py), so two Pis never register the same id; the
+# bridge profile it creates when the Pi has none has the same name.
 #
 # Settings, optional, in ~/.config/fred3-twin/fred.env (shell syntax) or the environment:
 #   FRED_ORION=0                 never start the bridge
