@@ -90,13 +90,21 @@ That also installs the `fred` command in `~/.local/bin` (a new terminal picks it
 | `fred gui [args]` | only the GUI (`main.py` arguments pass through) |
 | `fred fake` | the GUI with simulated ESP32, camera and IG, no bridge |
 | `fred orion` | only the bridge, in the terminal |
+| `fred id` | the ORION id of this FrED, the device the Digital Twin follows over MCP |
 | `fred update` | the update below (`--check`, `--plugin`, `--restart`) |
 
 Over SSH the GUI opens on the Pi's screen (`DISPLAY=:0` when no display is set). Optional settings in
 `~/.config/fred3-twin/fred.env`: `FRED_ORION=0` never starts the bridge, `FRED_ORION_PROFILE=<name>` starts that
-bridge profile (`orion --list`) instead of the default one. The FrED device of the bridge is set up once (`orion`
-window, `type = "fred3"`, `host = "127.0.0.1"`) and is kept across updates; to let ORION open the GUI itself, give it
-`gui_command = "/home/pi/.local/bin/fred gui"` and `gui_cwd = "/home/pi/fred-twin/apps/fred3"`.
+bridge profile (`orion --list`) instead of the default one, `FRED_ORION_ID=<id>` overrides the ORION id.
+
+**ORION id.** ORION routes by device id, and a second bridge online with the same id is refused (close code 4409). So
+before starting the bridge, `fred` gives the profile's fred3 device the id `fred_<last 8 hex of this Pi's serial
+number>` (`tools/fred_orion_id.py`; `/etc/machine-id` when there is no serial), renaming it or adding it
+(`host 127.0.0.1`, `port 5555`) when the profile has none, and prints it. It then reads the bridge log (the bridge runs
+with `ORION_LOG_LEVEL=INFO`) and says whether ORION took the id or another bridge already has it. That id is the one to
+pick in the app's Digital Twin tab over MCP. Only `orion login` is needed once on a new Pi. To let ORION open the GUI
+itself, give the device `gui_command = "/home/<user>/.local/bin/fred gui"` and
+`gui_cwd = "/home/<user>/fred-twin/apps/fred3"`.
 
 After every push, on the Pi:
 

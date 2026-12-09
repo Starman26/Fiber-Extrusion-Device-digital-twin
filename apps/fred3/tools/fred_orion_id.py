@@ -1,0 +1,102 @@
+"""The ORION id of this FrED: the `id` of the fred3 device in the bridge profile, which is the robot_id ORION routes by
+and the device the Digital Twin follows over MCP. By default it comes from this Raspberry Pi (fred_<last 8 hex of its
+serial number>, else of /etc/machine-id), so two Pis never register the same id. Run with the bridge's Python
+(tools/fred.sh does).
+
+    python fred_orion_id.py pi                  the id of this Pi
+    python fred_orion_id.py ensure ID [profile] makes the profile's fred3 device use ID (renames it, or adds it)
+    python fred_orion_id.py show [profile]      profile<TAB>id per fred3 device
+
+Output lines: "ok<TAB>..." or "!<problem>".
+"""
+import re
+import sys
+
+from orion_bridge import connections
+
+VALID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")
+SOURCES = ("/sys/firmware/devicetree/base/serial-number", "/proc/cpuinfo", "/etc/machine-id")
+
+
+def pi_id():
+    for path in SOURCES:
+        try:
+            with open(path, "rb") as fh:
+                text = fh.read().decode("ascii", "ignore").replace(chr(0), "")
+        except OSError:
+            continue
+        if path.endswith("cpuinfo"):
+            found = re.search(r"^Serial\s*:\s*([0-9a-fA-F]+)", text, re.M)
+            text = found.group(1) if found else ""
+        digits = re.sub(r"[^0-9a-fA-F]", "", text).lower()
+        if len(digits) >= 8 and digits.strip("0"):
+            return "fred_" + digits[-8:]
+    return None
+
+
+def fred_devices(conn):
+    return [d for d in conn.get("devices") or [] if str(d.get("type") or d.get("handler") or "").lower() == "fred3"]
+
+
+def profile(name):
+    name = name or connections.get_default_profile()
+    return name, (connections.get_connection(name) if name else None)
+
+
+def ensure(new, name=""):
+    if not VALID.match(new):
+        print("!%r is not a valid id: 3-64 letters, digits, - _ . (starting with a letter or digit)" % new)
+        return 2
+    name, conn = profile(name)
+    if conn is None:
+        print("!no bridge profile %s: run orion once to log in and create it" % (repr(name) if name else "saved"))
+        return 1
+    found = fred_devices(conn)
+    if len(found) > 1:
+        ids = ", ".join(str(d.get("id")) for d in found)
+        print("!the profile %r has %d fred3 devices (%s); left as they are" % (name, len(found), ids))
+        return 1
+    if found and found[0].get("id") == new:
+        print("ok\t%s\t%s\tunchanged" % (name, new))
+        return 0
+    if any(d.get("id") == new for d in conn.get("devices") or []):
+        print("!%r is already another device of the profile %r" % (new, name))
+        return 1
+    if found:
+        before = found[0].get("id")
+        found[0]["id"] = new
+        change = "renamed from %s" % before
+    else:
+        conn.setdefault("devices", []).append({"type": "fred3", "id": new, "host": "127.0.0.1", "port": 5555})
+        change = "added (host 127.0.0.1, port 5555)"
+    connections.save_connection(name, conn)
+    print("ok\t%s\t%s\t%s" % (name, new, change))
+    return 0
+
+
+def show(name=""):
+    name, conn = profile(name)
+    if conn is None:
+        print("!no bridge profile %s" % (repr(name) if name else "saved"))
+        return 1
+    found = fred_devices(conn)
+    if not found:
+        print("!the profile %r has no fred3 device" % name)
+        return 1
+    for d in found:
+        print("ok\t%s\t%s" % (name, d.get("id")))
+    return 0
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:] or ["show"]
+    if args[0] == "pi":
+        got = pi_id()
+        print(("ok\t" + got) if got else "!no serial number or machine-id on this computer")
+        sys.exit(0 if got else 1)
+    if args[0] == "ensure" and len(args) >= 2:
+        sys.exit(ensure(args[1], args[2] if len(args) > 2 else ""))
+    if args[0] == "show":
+        sys.exit(show(args[1] if len(args) > 1 else ""))
+    print("!usage: pi | ensure ID [profile] | show [profile]")
+    sys.exit(2)

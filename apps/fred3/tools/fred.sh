@@ -5,11 +5,16 @@
 #   fred gui [args]      only the GUI (main.py arguments pass through)
 #   fred fake            the GUI with simulated ESP32, camera and IG, no bridge
 #   fred orion           only the ORION bridge, in this terminal
+#   fred id              the ORION id of this FrED (the device to follow in the Digital Twin over MCP)
 #   fred update [opts]   update from GitHub (update_pi.sh: --check, --plugin, --restart)
+#
+# The ORION id is fred_<last 8 hex of this Pi's serial number>, set on the profile's fred3 device before the bridge
+# starts (tools/fred_orion_id.py), so two Pis never register the same id.
 #
 # Settings, optional, in ~/.config/fred3-twin/fred.env (shell syntax) or the environment:
 #   FRED_ORION=0                 never start the bridge
 #   FRED_ORION_PROFILE=<name>    the bridge profile to start (orion --list); empty: the default one
+#   FRED_ORION_ID=<id>           use this id instead of the one from the Pi's serial number
 set -eu
 
 SELF=$(readlink -f "$0")
@@ -36,11 +41,55 @@ orion_cmd() {
     fi
 }
 
+bridge_py() {
+    shebang=$(head -n 1 "$(readlink -f "$1")" | sed 's/^#! *//')
+    if [ -x "$shebang" ]; then echo "$shebang"; elif [ -x "$(dirname "$1")/python" ]; then echo "$(dirname "$1")/python"; fi
+}
+
+id_tool() {
+    "$(bridge_py "$ORION")" "$HERE/tools/fred_orion_id.py" "$@"
+}
+
+# The id this Pi registers with: set on the profile, then shown; empty when it could not be set
+orion_id() {
+    want=${FRED_ORION_ID:-}
+    if [ -z "$want" ]; then
+        got=$(id_tool pi) || { echo "ORION id: ${got#!}" >&2; return 0; }
+        want=$(printf '%s' "$got" | cut -f2)
+    fi
+    out=$(id_tool ensure "$want" "${FRED_ORION_PROFILE:-}") || { echo "ORION id not set: ${out#!}" >&2; return 0; }
+    change=$(printf '%s' "$out" | cut -f4)
+    [ "$change" = unchanged ] || echo "ORION: fred3 device of profile '$(printf '%s' "$out" | cut -f2)' $change" >&2
+    echo "$want"
+}
+
+# What ORION answered for that id, from the bridge log (lines written after offset $2)
+watch_registration() {
+    i=0
+    while [ $i -lt 120 ] && kill -0 "$BRIDGE" 2>/dev/null; do
+        sleep 1
+        i=$((i + 1))
+        new=$(tail -c +"$(($2 + 1))" "$LOG" 2>/dev/null || true)
+        case "$new" in
+            *"[$1] registered as"*)
+                echo "ORION: '$1' is online. Follow it in the Digital Twin over MCP as: $1"; return 0 ;;
+            *"'$1' already registered under a different bridge"*)
+                echo "ORION REFUSED '$1': another bridge is online with that id. Set another one in $CONF: FRED_ORION_ID=<id>"
+                return 0 ;;
+            *"[$1] server rejected the connection"*)
+                echo "ORION rejected '$1' (login? run: orion login). Details: $LOG"; return 0 ;;
+        esac
+    done
+    kill -0 "$BRIDGE" 2>/dev/null && echo "ORION: no answer for '$1' yet; see $LOG"
+    return 0
+}
+
 orion_args() {
     if [ -n "${FRED_ORION_PROFILE:-}" ]; then echo "-c $FRED_ORION_PROFILE --start"; else echo "--start"; fi
 }
 
 stop_bridge() {
+    [ -z "${WATCHER:-}" ] || kill "$WATCHER" 2>/dev/null || true
     if [ -n "$BRIDGE" ] && kill -0 "$BRIDGE" 2>/dev/null; then
         kill "$BRIDGE" 2>/dev/null || true
         echo "ORION bridge stopped"
@@ -63,12 +112,17 @@ case "$CMD" in
         elif [ -z "$ORION" ]; then echo "orion-bridge is not installed: without ORION"
         else
             mkdir -p "$(dirname "$LOG")"
+            ID=$(orion_id)
+            [ -z "$ID" ] || echo "ORION id of this FrED: $ID"
+            OFFSET=0
+            if [ -f "$LOG" ]; then OFFSET=$(wc -c < "$LOG"); fi
             # shellcheck disable=SC2046
-            "$ORION" $(orion_args) </dev/null >>"$LOG" 2>&1 &
+            ORION_LOG_LEVEL=${ORION_LOG_LEVEL:-INFO} "$ORION" $(orion_args) </dev/null >>"$LOG" 2>&1 &
             BRIDGE=$!
             trap stop_bridge EXIT
             trap 'exit 130' INT TERM
             echo "ORION bridge started (log: $LOG); it connects once the GUI is up"
+            if [ -n "$ID" ]; then watch_registration "$ID" "$OFFSET" & WATCHER=$!; fi
         fi
         gui
         ;;
@@ -80,7 +134,14 @@ case "$CMD" in
         # shellcheck disable=SC2046
         exec "$ORION" $(orion_args)
         ;;
+    id)
+        ORION=$(orion_cmd)
+        [ -n "$ORION" ] || { echo "orion-bridge is not installed" >&2; exit 1; }
+        ID=$(orion_id)
+        [ -n "$ID" ] || exit 1
+        echo "ORION id of this FrED: $ID (profile: ${FRED_ORION_PROFILE:-default})"
+        ;;
     update) exec sh "$HERE/tools/update_pi.sh" "$@" ;;
-    -h|--help|help) sed -n '2,12p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//' ;;
     *) echo "unknown command: $CMD (fred help)" >&2; exit 2 ;;
 esac
