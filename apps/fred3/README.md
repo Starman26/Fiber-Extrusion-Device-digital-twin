@@ -100,7 +100,9 @@ bridge profile (`orion --list`) instead of the default one, `FRED_ORION_ID=<id>`
 **ORION id.** ORION routes by device id, and a second bridge online with the same id is refused (close code 4409). So
 before starting the bridge, `fred` gives the profile's fred3 device the id `fred_<last 8 hex of this Pi's serial
 number>` (`tools/fred_orion_id.py`; `/etc/machine-id` when there is no serial), renaming it or adding it
-(`host 127.0.0.1`, `port 5555`) when the profile has none, and prints it. It then reads the bridge log (the bridge runs
+(`host 127.0.0.1`, `port 5555`) when the profile has none, and prints it. The profile is the default one, else the
+only one with a fred3 device, else the only one of this Pi's own; when the Pi only has the bridge's built-in examples
+(`dev`, `basic-bridge`) it creates `fred-<serial>` as the window would, and the bridge is started with that profile. It then reads the bridge log (the bridge runs
 with `ORION_LOG_LEVEL=INFO`) and says whether ORION took the id or another bridge already has it. That id is the one to
 pick in the app's Digital Twin tab over MCP. Only `orion login` is needed once on a new Pi. To let ORION open the GUI
 itself, give the device `gui_command = "/home/<user>/.local/bin/fred gui"` and

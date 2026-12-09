@@ -57,6 +57,26 @@ def profile(name):
     return None, None
 
 
+def create_profile(fred_id):
+    """This Pi's own bridge profile, as the bridge window makes one (gui/service.py _new_profile), named after the id so
+    it is unique too; set as the default profile."""
+    import socket
+    lab = re.sub(r"[^a-z0-9-]+", "-", fred_id.lower()).strip("-")
+    try:
+        from orion_bridge.servers import SERVERS
+        server = SERVERS["cloud"]["url"]
+    except Exception:  # noqa: BLE001
+        server = (connections.get_connection("basic-bridge") or {}).get("server", "")
+    if not server:
+        return None, None
+    host = re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().lower()).strip("-") or "pi"
+    conn = {"server": server, "server_id": "cloud", "lab_id": lab, "bridge_id": "%s-%s" % (host, lab),
+            "token_env": "ORION_TOKEN_" + lab.upper().replace("-", "_"), "devices": []}
+    connections.save_connection(lab, conn)
+    connections.set_default_profile(lab)
+    return lab, conn
+
+
 def no_profile(name):
     names = ", ".join(sorted(connections.load_connections())) or "none"
     if name:
@@ -71,6 +91,10 @@ def ensure(new, name=""):
         return 2
     asked = name
     name, conn = profile(name)
+    created = False
+    if conn is None and not asked and not [n for n in connections.load_connections() if n not in BUILTIN]:
+        name, conn = create_profile(new)
+        created = conn is not None
     if conn is None:
         print(no_profile(asked))
         return 1
@@ -92,6 +116,8 @@ def ensure(new, name=""):
     else:
         conn.setdefault("devices", []).append({"type": "fred3", "id": new, "host": "127.0.0.1", "port": 5555})
         change = "added (host 127.0.0.1, port 5555)"
+        if created:
+            change = "created as this Pi's bridge profile (lab %s), with the fred3 device on 127.0.0.1:5555" % conn["lab_id"]
     connections.save_connection(name, conn)
     print("ok\t%s\t%s\t%s" % (name, new, change))
     return 0
