@@ -29,7 +29,9 @@ on_screen() {
 }
 
 orion_cmd() {
-    if command -v orion >/dev/null 2>&1; then command -v orion
+    if [ -n "${ORION_PYTHON:-}" ] && [ -x "$(dirname "$ORION_PYTHON")/orion" ]; then echo "$(dirname "$ORION_PYTHON")/orion"
+    elif [ -x "$HOME/.orion-bridge/bin/orion" ]; then echo "$HOME/.orion-bridge/bin/orion"
+    elif command -v orion >/dev/null 2>&1 && [ -f "$(command -v orion)" ]; then command -v orion
     elif [ -x "$HOME/.local/bin/orion" ]; then echo "$HOME/.local/bin/orion"
     fi
 }

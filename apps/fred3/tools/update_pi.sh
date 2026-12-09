@@ -83,20 +83,30 @@ chmod +x "$BIN/fred"
 echo "$BIN/fred -> $HERE/tools/fred.sh"
 case ":$PATH:" in
     *":$BIN:"*) ;;
-    *) echo "$BIN is not in PATH yet: open a new terminal (or log in again) before typing fred" ;;
+    *)
+        if ! grep -qs '\.local/bin' "$HOME/.bashrc"; then
+            printf '\n# fred and orion commands (apps/fred3/tools/update_pi.sh)\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$HOME/.bashrc"
+            echo "added $BIN to PATH in ~/.bashrc"
+        fi
+        echo "open a new terminal (or run: . ~/.bashrc) before typing fred"
+        ;;
 esac
 
 say "ORION plugin"
 BRIDGE_PY=${ORION_PYTHON:-}
-if [ -z "$BRIDGE_PY" ] && [ -x "$HOME/.local/share/pipx/venvs/orion-bridge/bin/python" ]; then
-    BRIDGE_PY="$HOME/.local/share/pipx/venvs/orion-bridge/bin/python"
-fi
-if [ -z "$BRIDGE_PY" ] && command -v orion >/dev/null 2>&1; then
-    BRIDGE_PY=$(head -n 1 "$(command -v orion)" | sed 's/^#! *//')
+for venv in "$HOME/.orion-bridge" "$HOME/.local/share/pipx/venvs/orion-bridge"; do
+    if [ -z "$BRIDGE_PY" ] && [ -x "$venv/bin/python" ]; then BRIDGE_PY="$venv/bin/python"; fi
+done
+if [ -z "$BRIDGE_PY" ]; then
+    for cmd in "$(command -v orion 2>/dev/null || true)" "$BIN/orion" /usr/local/bin/orion; do
+        if [ -n "$cmd" ] && [ -f "$cmd" ]; then BRIDGE_PY=$(head -n 1 "$cmd" | sed 's/^#! *//'); break; fi
+    done
 fi
 WANT=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$PLUGIN/pyproject.toml" | head -n 1)
 if [ -z "$BRIDGE_PY" ] || [ ! -x "$BRIDGE_PY" ]; then
-    echo "orion-bridge not found (set ORION_PYTHON to its Python): plugin $WANT not installed"
+    echo "orion-bridge is not installed for $(id -un), so plugin $WANT was not installed. To add it:"
+    echo "  sudo apt install -y pipx && pipx install orion-bridge && fred update"
+    echo "(or set ORION_PYTHON to the Python of a bridge installed elsewhere)"
 else
     HAVE=$("$BRIDGE_PY" -c "import importlib.metadata as m; print(m.version('orion-bridge-fred3'))" 2>/dev/null || echo none)
     if [ "$FORCE_PLUGIN" = 1 ] || [ "$HAVE" != "$WANT" ] || changed apps/fred3/orion-plugin; then
