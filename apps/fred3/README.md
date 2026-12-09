@@ -95,7 +95,8 @@ That also installs the `fred` command in `~/.local/bin` (a new terminal picks it
 
 Over SSH the GUI opens on the Pi's screen (`DISPLAY=:0` when no display is set). Optional settings in
 `~/.config/fred3-twin/fred.env`: `FRED_ORION=0` never starts the bridge, `FRED_ORION_PROFILE=<name>` starts that
-bridge profile (`orion --list`) instead of the default one, `FRED_ORION_ID=<id>` overrides the ORION id.
+bridge profile (`orion --list`) instead of the default one, `FRED_ORION_ID=<id>` overrides the ORION id,
+`FRED3_WEBCAM=/dev/video2` picks the overview webcam (see below).
 
 **ORION id.** ORION routes by device id, and a second bridge online with the same id is refused (close code 4409). So
 before starting the bridge, `fred` gives the profile's fred3 device the id `fred-<last 8 hex of this Pi's serial
@@ -267,6 +268,7 @@ keys, are ignored without a reply.
 | `CAMERA_METHOD` | `width` | `width`: the GUI shows and sends our measurement; `stock`: the GUI's own (ours still logged) |
 | `CAMERA_FILTER_TAU_S` | 3.0 | EMA of our width |
 | `IG_DISABLE=1`, `IG_PORT`, `IG_CALIBRATION` | on, first Teensy or `/dev/ttyACM0`, `python/twin/ig_calibration.json` | IG-028 |
+| `FRED3_WEBCAM` | `auto` | overview webcam for the twin (`twin/webcam.py`, cam `webcam`, next to the microscope): `auto` the first USB camera that is not the microscope (a16f:0304), `0` none, `/dev/videoN` or `N` that one; opened only while a twin client wants video, let go 10 s after; `FRED3_WEBCAM_FPS` (10) frames read per second |
 | `FRAMES_DISABLE=1`, `FRAMES_PERIOD_S`, `FRAMES_MIN_FREE_MB` | on, 1.0, 1000 | camera frames (about 1-2 GB per hour at 1 s) |
 
 Note: with the defaults the GUI shows and sends to the ESP32 **our** width measurement, as the mod did. Use

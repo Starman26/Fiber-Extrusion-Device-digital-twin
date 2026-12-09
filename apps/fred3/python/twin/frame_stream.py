@@ -5,7 +5,9 @@ control loop is never slowed. A thread encodes that frame FRAME_STREAM_FPS times
 FRAME_STREAM_WIDTH, JPEG quality FRAME_STREAM_QUALITY) and hands it to the twin link (link.py), which sends it only to
 the clients that asked for video ({"video": true}):
 
-    {"frame": {"n": 12, "t_s": 34.5, "t_epoch": 1765..., "w": 640, "h": 480, "jpeg": "<base64>"}}
+    {"frame": {"cam": "microscope", "n": 12, "t_s": 34.5, "t_epoch": 1765..., "w": 640, "h": 480, "jpeg": "<base64>"}}
+
+One FrameStream per camera: "microscope" (the measuring camera, fed by camera_measure.py) and "webcam" (webcam.py).
 
 t_s is on the session clock of the rows (Recorder.t0), so a frame lines up with the row of the same t_s. No camera
 feed ("Start Camera Feed" off, or no camera), no frames: the twin shows the camera as not connected, like the IG.
@@ -46,8 +48,8 @@ def encode(frame_bgr, width=WIDTH, quality=QUALITY):
 class FrameStream:
     """Newest camera frame -> link.publish_frame at FPS, only while somebody wants video."""
 
-    def __init__(self, link, t0, fps=FPS):
-        self.link, self.t0, self.period = link, t0, 1.0 / fps
+    def __init__(self, link, t0, fps=FPS, cam="microscope"):
+        self.link, self.t0, self.period, self.cam = link, t0, 1.0 / fps, cam
         self.lock = threading.Lock()
         self.newest = None          # (t_epoch, frame)
         self.n = 0
@@ -76,16 +78,17 @@ class FrameStream:
             except Exception:
                 continue
             self.n += 1
-            self.link.publish_frame({"n": self.n, "t_s": round(t_epoch - self.t0, 3), "t_epoch": round(t_epoch, 3),
+            self.link.publish_frame({"cam": self.cam, "n": self.n, "t_s": round(t_epoch - self.t0, 3), "t_epoch": round(t_epoch, 3),
                                      "w": w, "h": h, "jpeg": base64.b64encode(jpeg).decode("ascii")})
             self.sent += 1
 
     def start(self):
         self.running = True
-        threading.Thread(target=self._run, daemon=True, name="frame-stream").start()
-        print("[frame_stream] video for the twin: %.0f fps, %d px wide, JPEG %d (sent only when asked)" % (1 / self.period, WIDTH, QUALITY))
+        threading.Thread(target=self._run, daemon=True, name="frame-stream-" + self.cam).start()
+        print("[frame_stream] %s video for the twin: %.0f fps, %d px wide, JPEG %d (sent only when asked)"
+              % (self.cam, 1 / self.period, WIDTH, QUALITY))
         return self
 
     def stop(self):
         self.running = False
-        print("[frame_stream] %d frames sent" % self.sent)
+        print("[frame_stream] %s: %d frames sent" % (self.cam, self.sent))

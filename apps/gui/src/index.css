@@ -5575,6 +5575,11 @@ body.wf-resizing { cursor: ns-resize; user-select: none; }
 .figure-region.thermal { top: 14px; left: 50%; transform: translateX(-50%); align-items: center; }
 .figure-region.winding { bottom: 12%; left: 24px; }
 .figure-region.diameter { bottom: 12%; right: 24px; align-items: flex-end; }
+.figure-led { position: absolute; top: 16px; right: 20px; z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: #d4d4da; box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.12); transition: background 0.4s, box-shadow 0.4s; }
+.figure-led.green { background: #34c759; box-shadow: 0 0 8px 2px rgba(52, 199, 89, 0.55), inset 0 -2px 3px rgba(0, 0, 0, 0.15); }
+.figure-led.yellow { background: #ffcc00; box-shadow: 0 0 8px 2px rgba(255, 204, 0, 0.6), inset 0 -2px 3px rgba(0, 0, 0, 0.15); }
+.figure-led.red { background: #ff3b30; box-shadow: 0 0 10px 3px rgba(255, 59, 48, 0.6), inset 0 -2px 3px rgba(0, 0, 0, 0.15); animation: figure-led-blink 1s ease-in-out infinite; }
+@keyframes figure-led-blink { 50% { opacity: 0.45; } }
 .side-tabs { flex: 1; min-width: 0; }
 .side-tabs button { flex: 1; justify-content: center; font-size: 12px; }
 .observer { margin: auto 0; } /* centered in the height of the sidebar (auto margins stay scrollable) */
@@ -5602,3 +5607,48 @@ body.wf-resizing { cursor: ns-resize; user-select: none; }
 /* Start/Stop close loop at the right end of their heading, so the buttons of every block line up */
 .playback-twin-setup .gui-head .loop-btn { margin-left: auto; }
 .playback-twin-setup .gui-head .loop-btn + .gui-chevron { margin-left: 4px; }
+
+/* Agents of an agent step (workflow editor) and their verdicts (run panel) */
+.wf-bottom .wf-editor > .wf-agents { flex: 1 1 100%; }
+.wf-agents { display: flex; flex-direction: column; gap: 8px; }
+.wf-agents-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wf-agent-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.wf-agent { display: flex; flex: 0 1 280px; flex-direction: column; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.wf-agent-head { display: flex; align-items: center; gap: 6px; }
+.wf-agent-n { flex: 0 0 auto; min-width: 16px; color: var(--muted); font-size: 0.72rem; font-variant-numeric: tabular-nums; text-align: center; }
+.wf-agent-label { flex: 1; min-width: 0; height: 26px; font-size: 0.76rem; }
+.wf-agent-table { width: 100%; border-collapse: collapse; font-size: 0.74rem; }
+.wf-agent-table caption { padding-bottom: 4px; text-align: left; font-size: 0.78rem; }
+.wf-agent-table th, .wf-agent-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.wf-agent-table th { color: var(--muted); font-weight: 500; }
+.wf-agent-table td.ok { color: #2f7d4f; }
+.wf-agent-table td.bad { color: var(--health); }
+.wf-agent-table td.warn { color: var(--muted); }
+.wf-agent-table code { font-family: var(--mono); font-size: 0.7rem; }
+
+/* Agents tab: the editor of one agent skeleton */
+.wf-agent-editor { gap: 10px; padding-bottom: 28px; }
+.wf-agent-editor .ai-heading-row { margin-bottom: 4px; }
+.wf-check.disabled { cursor: default; opacity: 0.55; }
+.wf-inline-btn { margin-left: 8px; height: 22px; padding: 0 8px; font-size: 0.7rem; }
+.wf-skeleton-note { margin: 0; }
+.wf-field .ai-textarea { height: auto; }
+
+/* Digital Twin -> Webcam: the FrED's camera, live, and the clips written for each fault */
+.webcam-view { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; padding: 14px 18px; overflow: auto; }
+.webcam-head { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); }
+.webcam-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--divider); flex: none; }
+.webcam-dot.on { background: var(--signal); }
+.webcam-dot.off { background: var(--health); }
+.webcam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
+.webcam-pane { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
+.webcam-name { font-weight: 600; color: var(--text); flex: none; }
+.webcam-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.webcam-stage { display: flex; align-items: center; justify-content: center; min-height: 160px; border: 1px solid var(--line); border-radius: 8px; background: #111114; overflow: hidden; }
+.webcam-frame { display: block; max-width: 100%; max-height: 52vh; object-fit: contain; image-rendering: auto; }
+.webcam-empty { color: #8a8a90; font-size: 0.85rem; padding: 40px; }
+.webcam-clips { display: flex; flex-direction: column; gap: 6px; }
+.webcam-note { margin: 0; font-size: 0.74rem; color: var(--muted); }
+.webcam-clip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.webcam-clip-name { font-size: 0.8rem; font-weight: 600; }
+.webcam-path { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); word-break: break-all; user-select: all; }

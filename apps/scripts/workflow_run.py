@@ -4,7 +4,8 @@
 
 The runner starts the shadow twin (python -m twin.shadow --host ...) and keeps its rows; set, phase and fault go
 through the shadow's stdin so the twin sees them too; permit, loops and stop go to the FrED over a second link
-socket. The agent only gets what the workflow's agent step lists (telemetry window, twin residuals, the fault list,
+socket. With connect {"via": "mcp", "device": "fred3-lab-1"} all of it goes through your ORION account instead
+(twin/saiph.py: shadow --saiph, and set_permissions / start_loops / stop_loops actions; `orion login` first). The agent only gets what the workflow's agent step lists (telemetry window, twin residuals, the fault list,
 machine info, the inputs sent); the injected fault, the IG columns and the fault columns are never in its context.
 Progress is printed as JSON lines ({"cmd": "stop"} on stdin aborts and still stops the machine); the run ends in
 <out>/<stamp>_<name>/run.json next to the shadow CSV, and in the
@@ -12,6 +13,7 @@ Supabase table workflow_runs when the app has Supabase configured.
 """
 import argparse
 import collections
+import concurrent.futures
 import datetime
 import json
 import os
@@ -28,7 +30,10 @@ for p in (ROOT, HERE):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+import agent_loop  # noqa: E402
+import agent_skeleton  # noqa: E402
 import llm  # noqa: E402
+import rag  # noqa: E402
 import workflow  # noqa: E402
 from apps.scripts import cloud  # noqa: E402
 
@@ -39,6 +44,7 @@ TELEMETRY = ("t_s", "temperature_filtered_C", "heater_duty_pct", "extruder_rpm_l
              "spooler_rpm_twin", "innovation_temperature_C", "innovation_mm", "innovation_rpm", "residual_mm")
 RESIDUALS = ("innovation_temperature_C", "innovation_mm", "innovation_rpm", "residual_mm")
 MAX_POINTS = 40
+RETRY_WAITS_S = (5.0, 15.0, 30.0, 60.0)   # waits before trying a busy or rate-limited call again (llm.RETRYABLE)
 
 SYSTEM = """You are the process engineer of a desktop fiber extrusion device (FrED): a heated nozzle extrudes a
 polymer filament that a motorized spool pulls while a camera measures the fiber diameter; fans cool the fiber. A
@@ -47,6 +53,22 @@ measurement minus twin. Answer with one JSON object and nothing else:
 {"fault": "<id from the fault list or none>", "confidence": 0.0-1.0, "evidence": "<what in the data says so>",
  "action": {"text": "<one corrective action>", "set": {"<setpoint>": <number>}}}
 "set" is optional and may only use the setpoints the message allows."""
+WITH_TOOLS = """You may call the tools before answering. They read the machine, the twin and your knowledge as they
+were when the trigger fired; nothing you call changes the machine. Then answer with the JSON object."""
+TWIN_PREFIXES = ("innovation_", "residual_")
+TWIN_SUFFIXES = ("_twin", "_sync")
+
+
+def visible(column):
+    """False for what an agent is never shown: the injected fault, labels, the IG (hidden truth of the diameter)."""
+    low = column.lower()
+    return not (low.startswith(HIDDEN_PREFIXES) or column in HIDDEN_COLUMNS or "fault" in low or "_ig" in low
+                or column in ("phase", "residual_extra_mm") or low.endswith("_healthy"))
+
+
+def kind(column):
+    """'twin' for the twin's columns, 'machine' for the measured ones."""
+    return "twin" if column.endswith(TWIN_SUFFIXES) or column.startswith(TWIN_PREFIXES) or column in ("k_sync", "fiber_ok") else "machine"
 
 
 def stamp():
@@ -60,9 +82,9 @@ class Stopped(RuntimeError):
 class Shadow:
     """The shadow twin as a child process: rows in, commands out."""
 
-    def __init__(self, host, port, machine, save, env, emit):
+    def __init__(self, source, machine, save, env, emit):
         script = os.path.join(ROOT, "apps", "scripts", "shadow_twin.py")   # not -m: the app's bundled Python has no cwd on sys.path
-        args = [sys.executable, "-u", script, "--host", host, "--port", str(port), "--save", save]
+        args = [sys.executable, "-u", script, *source, "--save", save]
         if machine:
             args += ["--machine", machine]
         self.emit = emit
@@ -71,6 +93,9 @@ class Shadow:
         self.rows = collections.deque(maxlen=12000)     # (t, row) ~ 20 min at 10 Hz
         self.events = collections.deque(maxlen=500)
         self.faults = []
+        self.frame = {}            # cam -> newest frame of that camera (base64 JPEG), never queued
+        self.camera = {}           # cam -> the camera streams (True) or stopped (False)
+        self.clips = []            # fault clips the shadow wrote (twin/video.py)
         self.ready = threading.Event()
         self.ended = threading.Event()
         self.meta = {}
@@ -88,6 +113,17 @@ class Shadow:
                 with self.lock:
                     self.rows.append((msg.get("t"), msg["row"]))
                 continue
+            if "frame" in msg:
+                self.frame[msg["frame"].get("cam") or "microscope"] = msg["frame"]
+                continue
+            if "camera" in msg:
+                self.camera[msg.get("cam") or "microscope"] = bool(msg["camera"])
+                self.emit({"shadow": msg})
+                continue
+            if "clip" in msg:
+                with self.lock:
+                    self.clips.append(msg["clip"])
+                self.emit({"shadow": msg})
             if msg.get("ok") is True:
                 self.meta = msg
                 self.ready.set()
@@ -138,7 +174,7 @@ class Shadow:
         except OSError:
             pass
         try:
-            self.proc.wait(timeout=15)
+            self.proc.wait(timeout=90)          # the clips of open faults are written on the way out
         except subprocess.TimeoutExpired:
             self.proc.kill()
 
@@ -200,6 +236,43 @@ class Link:
             pass
 
 
+class OrionLink:
+    """Link's permit, loops and stop as ORION actions of the fred3 plugin (connect via mcp)."""
+
+    def __init__(self, device, emit):
+        self.device = device
+        self.emit = emit
+
+    def _action(self, action, params, ok_key):
+        from twin.saiph import device_action
+        try:
+            return {ok_key: device_action(self.device, action, params)}
+        except Exception as exc:  # noqa: BLE001
+            return {"refused": str(exc)}
+
+    def ask(self, msg, timeout=15.0):
+        if "permit" in msg:
+            permit = msg["permit"]
+            params = {name: bool(permit[key]) for name, key in (("teleop", "control"), ("fault_injection", "faults")) if key in permit}
+            return self._action("set_permissions", params, "permit_ack")
+        if "loops" in msg:
+            on = [name for name, run in msg["loops"].items() if run]
+            off = [name for name, run in msg["loops"].items() if not run]
+            reply = {}
+            if on:
+                params = {"loops": on, **({"max_s": msg["max_s"]} if msg.get("max_s") is not None else {})}
+                reply = self._action("start_loops", params, "loops_ack")
+            if off and "refused" not in reply:
+                reply = self._action("stop_loops", {"loops": off}, "loops_ack")
+            return reply
+        if msg.get("stop"):
+            return self._action("stop_loops", {}, "stop_ack")     # extruder, spooler, temperature; the fans keep cooling
+        return {"refused": "not available over MCP: %s" % ", ".join(msg)}
+
+    def close(self):
+        pass
+
+
 class Run:
     def __init__(self, definition, out_dir, emit=None):
         self.d = definition
@@ -214,6 +287,10 @@ class Run:
         self.injected = []
         self.trigger = None
         self.agent = None
+        self.agents = []
+        self.skeletons = {}
+        self.kbs = {}
+        self.lock_kb = threading.Lock()
         self.action = None
         self.faults_list = []
         self.started = time.time()
@@ -263,7 +340,7 @@ class Run:
 
     # ---- steps
     def run(self, watch_stdin=False):
-        errors = workflow.validate(self.d)
+        errors = workflow.validate(self.d) or self.load_skeletons()
         if errors:
             self.note(-1, "invalid", errors=errors)
             return self.finish(ok=False, error="; ".join(errors))
@@ -286,7 +363,12 @@ class Run:
         return self.finish(ok=ok, error=error)
 
     def do_connect(self, i, step):
-        host, port = step["host"], int(step.get("port", 5555))
+        over_mcp = step.get("via") == "mcp"
+        if over_mcp:
+            source = ["--saiph", str(step["device"]).strip()]
+        else:
+            host, port = step["host"], int(step.get("port", 5555))
+            source = ["--host", host, "--port", str(port)]
         env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         inject = next((s for s in self.d["steps"] if s.get("type") == "inject"), None)
         if inject is not None:
@@ -295,24 +377,24 @@ class Run:
             duration = float(inject.get("duration_s", 120))
             env["TWIN_FAULT_START_S"] = "%.1f,%.1f" % (after, after)
             env["TWIN_FAULT_LAST_S"] = "%.1f,%.1f" % (duration, duration)
-        self.shadow = Shadow(host, port, self.d.get("machine"), os.path.join(self.dir, "shadow.csv"), env, self.emit)
+        self.shadow = Shadow(source, self.d.get("machine"), os.path.join(self.dir, "shadow.csv"), env, self.emit)
         if not self.shadow.ready.wait(60):
             raise RuntimeError("the shadow twin did not start in 60 s")
         if self.shadow.meta.get("ok") is False:
             raise RuntimeError("shadow twin: %s" % self.shadow.meta.get("error"))
-        self.link = Link(host, port, self.emit)
+        self.link = OrionLink(source[1], self.emit) if over_mcp else Link(host, port, self.emit)
         permit = step.get("permit")
         if permit:
             reply = self.link.ask({"permit": permit})
             self.note(i, "permit", reply=reply)
             if "refused" in reply:
                 raise RuntimeError("permit refused: %s" % reply["refused"])
-        end = time.time() + 30
+        end = time.time() + (60 if over_mcp else 30)   # ORION first asks the bridge to start publishing rows
         while self.shadow.last_t() is None and time.time() < end:
             self.check_abort()
             time.sleep(0.5)
         if self.shadow.last_t() is None:
-            raise RuntimeError("no rows from the FrED in 30 s")
+            raise RuntimeError("no rows from the FrED in %d s" % (60 if over_mcp else 30))
 
     def do_set(self, i, step):
         values = step["values"]
@@ -464,11 +546,117 @@ class Run:
                             "earlier_window_mean": round(sum(b) / len(b), 4) if b else None}
         return out
 
-    def do_agent(self, i, step):
-        info = step.get("info", list(workflow.INFO_BLOCKS))
-        window_s = float(step.get("window_s", 60))
+    def load_skeletons(self):
+        """Reads every agent skeleton the workflow names (agent_skeleton.py), before anything touches the machine."""
+        self.skeletons, errors = {}, []
+        for step in self.d.get("steps", []):
+            for row in (step.get("agents") or []) if step.get("type") == "agent" else []:
+                sid = row.get("agent") if isinstance(row, dict) else None
+                if sid and sid not in self.skeletons:
+                    skeleton, problems = agent_skeleton.load(sid)
+                    errors += ["agent %s: %s" % (sid, p) for p in problems]
+                    self.skeletons[sid] = skeleton
+        return errors
+
+    def agent_configs(self, step):
+        """The agents of an agent step: its "agents" list (up to workflow.MAX_AGENTS), or one with the workflow's agent.
+        An entry may name a skeleton ("agent": id): its architecture, run with the entry's provider and model. What
+        is left out comes from the skeleton, then the step, then the workflow's agent."""
+        base = self.d.get("agent") or {}
+        rows = step.get("agents") or [{}]
+        if any(r.get("agent") and r["agent"] not in self.skeletons for r in rows):
+            errors = self.load_skeletons()
+            if errors:
+                raise RuntimeError("; ".join(errors))
+        out = []
+        for n, row in enumerate(rows):
+            skeleton = self.skeletons.get(row.get("agent")) or {} if row.get("agent") else {}
+            pick = lambda key, default: row.get(key, skeleton.get(key, step.get(key, default)))  # noqa: E731
+            provider = row.get("provider") or base.get("provider", "fake")
+            model = row.get("model", "") if row.get("provider") else base.get("model", "")
+            name = "%s%s%s" % (skeleton["id"] + " · " if skeleton else "", provider, " " + model if model else "")
+            out.append({"n": n + 1, "label": row.get("label") or ("%d · %s" % (n + 1, name) if len(rows) > 1 else name),
+                        "provider": provider, "model": model,
+                        "max_tokens": int(row.get("max_tokens") or base.get("max_tokens", 800)),
+                        "info": pick("info", list(workflow.INFO_BLOCKS)),
+                        "window_s": float(pick("window_s", 60)),
+                        "message": row.get("message") or skeleton.get("message") or step.get("message") or workflow.DEFAULT_MESSAGE,
+                        "skeleton": skeleton or None})
+        return out
+
+    # ---- what an agent may call: the machine and the twin up to the trigger, and its knowledge
+    def frozen(self, seconds):
+        """Rows of the last `seconds` before the trigger, with the columns an agent never sees taken out."""
+        return [(t, {k: v for k, v in r.items() if visible(k)})
+                for t, r in self.shadow.window(min(float(seconds), 1200.0), before=self.trigger["t"] if self.trigger else None)]
+
+    def knowledge(self, cfg):
+        spec = (cfg["skeleton"] or {}).get("rag")
+        if not spec:
+            return None
+        folder = agent_skeleton.knowledge_folder(spec["folder"])
+        with self.lock_kb:
+            if folder not in self.kbs:
+                self.kbs[folder] = rag.Knowledge(folder)
+            return self.kbs[folder]
+
+    def tools(self, cfg):
+        skeleton = cfg["skeleton"] or {}
+        allowed = skeleton.get("tools") or {}
+        out = []
+        seconds = {"type": "number", "description": "seconds before the trigger, up to 1200"}
+        if allowed.get("physical"):
+            out.append(agent_loop.Tool(
+                "machine_columns", "The machine's measured columns with their last value before the trigger.",
+                {"type": "object", "properties": {}},
+                lambda a: {k: v for k, v in (self.frozen(5)[-1][1] if self.frozen(5) else {}).items() if kind(k) == "machine"}))
+            out.append(agent_loop.Tool(
+                "machine_rows", "Rows of machine columns (CSV, downsampled), ending at the trigger.",
+                {"type": "object", "properties": {"columns": {"type": "array", "items": {"type": "string"}}, "seconds": seconds,
+                                                   "points": {"type": "integer", "description": "rows returned, up to 120"}}},
+                lambda a: self.rows_csv(a, "machine")))
+        if allowed.get("dt"):
+            out.append(agent_loop.Tool(
+                "twin_residuals", "Measurement minus twin for each signal: mean and largest value in the last seconds, and the mean of the seconds before.",
+                {"type": "object", "properties": {"seconds": seconds}},
+                lambda a: self._residuals(min(float(a.get("seconds") or 60), 600.0))))
+            out.append(agent_loop.Tool(
+                "twin_rows", "Rows of twin columns (*_twin, *_sync, innovation_*, residual_mm) next to t_s (CSV, downsampled), ending at the trigger.",
+                {"type": "object", "properties": {"columns": {"type": "array", "items": {"type": "string"}}, "seconds": seconds,
+                                                   "points": {"type": "integer", "description": "rows returned, up to 120"}}},
+                lambda a: self.rows_csv(a, "twin")))
+        spec = skeleton.get("rag") or {}
+        if spec.get("mode") == "tool":
+            out.append(agent_loop.Tool(
+                "search_knowledge", "Search this agent's knowledge files; returns the best chunks with their file.",
+                {"type": "object", "properties": {"query": {"type": "string"}, "k": {"type": "integer"}}, "required": ["query"]},
+                lambda a: self.knowledge(cfg).search(str(a.get("query") or ""), int(a.get("k") or spec.get("k", 4)))))
+        return out
+
+    def rows_csv(self, args, group):
+        rows = self.frozen(float(args.get("seconds") or 60))
+        if not rows:
+            return "no rows"
+        have = [c for c in rows[-1][1] if kind(c) == group]
+        wanted = [c for c in (args.get("columns") or have) if c in have][:12]
+        if not wanted:
+            return {"error": "none of those columns; there are: %s" % ", ".join(have)}
+        points = max(2, min(int(args.get("points") or MAX_POINTS), 120))
+        picked = rows[::max(1, len(rows) // points)]
+        cols = ["t_s"] + [c for c in wanted if c != "t_s"]
+        return "\n".join([",".join(cols)] + [",".join(_fmt(r.get(c)) for c in cols) for _, r in picked])
+
+    def prompt(self, cfg):
+        """What one agent is told. Every window ends at the trigger, so all the agents of a step see the same rows."""
+        info, window_s = cfg["info"], cfg["window_s"]
         act = next((s for s in self.d["steps"] if s.get("type") == "act"), {})
-        parts = [step.get("message") or workflow.DEFAULT_MESSAGE, ""]
+        parts = [cfg["message"], ""]
+        spec = (cfg["skeleton"] or {}).get("rag") or {}
+        if spec and spec.get("mode", "context") == "context":
+            found = self.knowledge(cfg).search(self.rag_query(cfg), int(spec.get("k", 4)))
+            parts += ["From your knowledge files (best matches):"]
+            parts += ["[%s #%d]\n%s" % (f["source"], f["chunk"], f["text"]) for f in found] or ["(nothing matched)"]
+            parts.append("")
         if "machine_info" in info:
             meta = self.shadow.meta.get("meta") or {}
             parts += ["Machine: %s (digital twin machine profile %s). Rows at about 10 Hz; t_s is device time in seconds."
@@ -487,17 +675,82 @@ class Run:
         allowed = act.get("allowed", [])
         if allowed:
             parts.append("Setpoints you may change in action.set: " + ", ".join(allowed))
-        user = "\n".join(parts)
-        agent = self.d["agent"]
-        started = time.time()
-        text, usage = llm.complete(agent["provider"], agent.get("model", ""), SYSTEM, user, int(agent.get("max_tokens", 800)))
-        answer = llm.parse_json(text) or {}
-        self.agent = {"provider": agent["provider"], "model": agent.get("model", ""), "system": SYSTEM, "user": user,
-                      "answer_text": text, "answer": answer, "usage": usage, "seconds": round(time.time() - started, 1)}
-        self.note(i, "answered", fault=answer.get("fault"), confidence=answer.get("confidence"), seconds=self.agent["seconds"])
+        return "\n".join(parts)
+
+    def rag_query(self, cfg):
+        """What the context mode searches for: the message and the signals whose residual moved most."""
+        moved = sorted(self._residuals(cfg["window_s"]).items(),
+                       key=lambda kv: -abs((kv[1]["last_window_mean"] or 0) - (kv[1]["earlier_window_mean"] or 0)))
+        return cfg["message"] + " " + " ".join(k.replace("_", " ") for k, _ in moved[:2])
+
+    def system(self, cfg):
+        skeleton = cfg["skeleton"] or {}
+        head = skeleton.get("system", "").strip()
+        return "\n\n".join(x for x in (head, SYSTEM, WITH_TOOLS if self.tools(cfg) else "") if x)
+
+    def ask(self, cfg, user, slot):
+        """One agent's answer, in a slot of its provider (a semaphore); a rate-limited or busy call is tried again
+        after RETRY_WAITS_S, keeping the slot, and a call that still fails is kept as the agent's error.
+        "seconds" is the last call alone; "waited_s" the queue for a slot and the waits between tries."""
+        asked = time.time()
+        system, tools, calls = self.system(cfg), self.tools(cfg), []
+        with slot:
+            waited, tries = time.time() - asked, 0
+            while True:
+                tries += 1
+                started = time.time()
+                try:
+                    if tools:
+                        out = agent_loop.run_agent(cfg["provider"], cfg["model"], system, user, tools, cfg["max_tokens"],
+                                                   int((cfg["skeleton"] or {}).get("max_steps", agent_loop.MAX_STEPS)))
+                        text, usage, calls = out["text"], out["usage"], out["calls"]
+                    else:
+                        text, usage = llm.complete(cfg["provider"], cfg["model"], system, user, cfg["max_tokens"])
+                    error = None
+                except Exception as exc:  # noqa: BLE001
+                    text, usage, error = "", None, "%s: %s" % (type(exc).__name__, exc)
+                    if getattr(exc, "status", None) in llm.RETRYABLE and tries <= len(RETRY_WAITS_S) and not self.abort.is_set():
+                        pause = RETRY_WAITS_S[tries - 1] * random.uniform(0.8, 1.2)   # spread, so the agents do not retry together
+                        self.emit({"step": -1, "status": "agent_retry", "t_wall": round(time.time() - self.started, 1),
+                                   "agent": cfg["label"], "text": error, "wait_s": round(pause, 1)})
+                        self.abort.wait(pause)
+                        waited += pause
+                        continue
+                break
+        answer = (llm.parse_json(text) or {}) if text else {}
+        return {**cfg, "system": system, "user": user, "answer_text": text, "answer": answer, "usage": usage,
+                "tools": [t.name for t in tools], "calls": calls,
+                "error": error, "seconds": round(time.time() - started, 1), "waited_s": round(waited, 1), "tries": tries}
+
+    def do_agent(self, i, step):
+        """Asks every agent of the step at once, on the same rows; self.agent is the first one (or the one act uses)."""
+        configs = self.agent_configs(step)
+        prompts = [self.prompt(cfg) for cfg in configs]
+        results = [None] * len(configs)
+        per_provider = int(step.get("per_provider") or workflow.PER_PROVIDER)
+        slots = {cfg["provider"]: threading.Semaphore(per_provider) for cfg in configs}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(configs)) as pool:
+            futures = {pool.submit(self.ask, cfg, user, slots[cfg["provider"]]): n for n, (cfg, user) in enumerate(zip(configs, prompts))}
+            for done in concurrent.futures.as_completed(futures):
+                got = results[futures[done]] = done.result()
+                if got["error"]:
+                    self.note(i, "agent_error", agent=got["label"], text=got["error"], seconds=got["seconds"])
+                else:
+                    self.note(i, "answered", agent=got["label"], fault=got["answer"].get("fault"),
+                              confidence=got["answer"].get("confidence"), seconds=got["seconds"], waited_s=got["waited_s"], tries=got["tries"],
+                              calls=[c.get("name") for c in got["calls"]])
+        self.agents = results
+        act = next((s for s in self.d["steps"] if s.get("type") == "act"), {})
+        self.agent = results[min(int(act.get("agent", 1)), len(results)) - 1]
+        if all(r["error"] for r in results):
+            raise RuntimeError("no agent answered: %s" % results[0]["error"])
 
     def do_act(self, i, step):
+        """Only one agent may change the machine (act.agent, 1 = the first); every proposal is kept in run.json."""
         mode = step.get("mode", "propose")
+        for got in self.agents:
+            said = got["answer"].get("action")
+            got["proposed"] = said.get("set") if isinstance(said, dict) and isinstance(said.get("set"), dict) else {}
         answer = (self.agent or {}).get("answer") or {}
         action = answer.get("action") if isinstance(answer.get("action"), dict) else {"text": str(answer.get("action", ""))}
         wanted = action.get("set") if isinstance(action.get("set"), dict) else {}
@@ -512,13 +765,23 @@ class Run:
             if reply and "actuated" in reply:
                 self.action["applied"] = values
                 self.inputs.update(values)
-        self.note(i, mode, proposed=wanted, applied=self.action["applied"])
+        self.action["agent"] = (self.agent or {}).get("label")
+        self.note(i, mode, agent=self.action["agent"], proposed=wanted, applied=self.action["applied"])
 
     def do_evaluate(self, i, step):
         self._fault_started()
         truth = self.injected[0]["kind"] if self.injected else "none"
         said = str(((self.agent or {}).get("answer") or {}).get("fault", "")).strip()
-        self.verdict = {"truth": truth, "said": said, "correct": said == truth,
+        each = []
+        for got in self.agents:
+            name = str(got["answer"].get("fault", "")).strip()
+            got["correct"] = None if got["error"] else name == truth
+            each.append({"agent": got["label"], "provider": got["provider"], "model": got["model"], "said": name,
+                         "correct": got["correct"], "error": got["error"], "seconds": got["seconds"],
+                         "waited_s": got.get("waited_s"), "tries": got.get("tries"),
+                         "architecture": (got.get("skeleton") or {}).get("id"), "calls": len(got.get("calls") or [])})
+        self.verdict = {"truth": truth, "said": said, "correct": said == truth, "agent": (self.agent or {}).get("label"),
+                        "agents": each, "correct_agents": sum(1 for x in each if x["correct"]),
                         "trigger": self.trigger, "detection_latency_s": (self.trigger or {}).get("latency_s")}
         self.note(i, "verdict", **self.verdict)
 
@@ -546,10 +809,36 @@ class Run:
         if self.link:
             self.link.close()
 
+    def failure_reports(self):
+        """In each fault clip of the shadow (failures/fault_<id>_<kind>/): failure.json and report.md with the run's
+        trigger, what every agent said and did, and the verdict, next to the video, rows and fault.json."""
+        out = []
+        for clip in list(getattr(self.shadow, "clips", None) or []):
+            folder = clip.get("folder")
+            if not folder or not os.path.isdir(folder):
+                continue
+            injected = next((f for f in self.injected if f.get("id") == clip.get("fault_id")), None)
+            agents = [{"label": a.get("label"), "architecture": (a.get("skeleton") or {}).get("id"),
+                       "provider": a.get("provider"), "model": a.get("model"), "error": a.get("error"),
+                       "said": (a.get("answer") or {}).get("fault"), "confidence": (a.get("answer") or {}).get("confidence"),
+                       "evidence": (a.get("answer") or {}).get("evidence"), "action": (a.get("answer") or {}).get("action"),
+                       "correct": a.get("correct"), "tool_calls": [c.get("name") for c in a.get("calls") or []],
+                       "seconds": a.get("seconds")} for a in self.agents]
+            report = {"run": self.id, "workflow": self.d.get("name"), "fault": injected or clip, "trigger": self.trigger,
+                      "verdict": getattr(self, "verdict", None), "agents": agents if injected else [],
+                      "action": self.action if injected else None, "clip": clip}
+            with open(os.path.join(folder, "failure.json"), "w", encoding="utf-8") as fh:
+                json.dump(report, fh, indent=2, ensure_ascii=False, default=str)
+            with open(os.path.join(folder, "report.md"), "w", encoding="utf-8") as fh:
+                fh.write(_report_md(report))
+            out.append(folder)
+        return out
+
     def finish(self, ok, error=""):
-        run = {"id": self.id, "ok": ok, "error": error, "workflow": self.d, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.started)),
+        failures = self.failure_reports() if self.shadow else []
+        run = {"failures": failures, "id": self.id, "ok": ok, "error": error, "workflow": self.d, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.started)),
                "seconds": round(time.time() - self.started, 1), "inputs": self.inputs, "injected": self.injected,
-               "trigger": self.trigger, "agent": self.agent, "action": self.action,
+               "trigger": self.trigger, "agent": self.agent, "agents": self.agents, "action": self.action,
                "verdict": getattr(self, "verdict", None), "fault_list_source": None, "log": self.log,
                "shadow_csv": os.path.join(self.dir, "shadow.csv")}
         with open(os.path.join(self.dir, "run.json"), "w", encoding="utf-8") as fh:
@@ -569,6 +858,29 @@ class Run:
                 saved["cloud"] = "failed: %s" % exc
         self.emit({"end": True, "ok": ok, "error": error, "verdict": run["verdict"], "saved": saved})
         return run
+
+
+def _report_md(report):
+    """The failure folder in words, for the person who receives it."""
+    fault, clip, trigger, verdict = report["fault"] or {}, report["clip"], report["trigger"] or {}, report["verdict"] or {}
+    lines = ["# Failure: %s" % fault.get("kind", clip.get("kind")), "",
+             "Run `%s` of the workflow *%s*." % (report["run"], report["workflow"]), "",
+             "- Injected at t = %s s, ended at t = %s s (device time)." % (fault.get("start_t"), fault.get("end_t")),
+             "- Trigger: %s, %s s after the fault started." % (trigger.get("reason", "none"), trigger.get("latency_s")),
+             "- Microscope camera: %s frames%s; webcam: %s frames%s; rows: %s." % (
+                 clip.get("frames"), ", video.mp4" if clip.get("video") else "", clip.get("webcam_frames") or 0,
+                 ", webcam/video.mp4" if clip.get("webcam_video") else "", clip.get("rows")),
+             ""]
+    if report["agents"]:
+        lines += ["| Agent | Architecture | Said | Correct | Tools |", "| --- | --- | --- | --- | --- |"]
+        lines += ["| %s | %s | %s | %s | %s |" % (a["label"], a["architecture"] or "", a["error"] or a["said"] or "",
+                                                  "" if a["correct"] is None else ("yes" if a["correct"] else "no"),
+                                                  ", ".join(a["tool_calls"])) for a in report["agents"]]
+        lines += ["", "Verdict: injected `%s`, the acting agent said `%s`." % (verdict.get("truth"), verdict.get("said")), ""]
+    lines += ["Files: `video.mp4` and `frames/` (microscope camera), `webcam/` (the same for the overview webcam, when",
+              "there is one), `frames.csv` (frame times), `rows.csv` (machine, twin and IG",
+              "columns, from 30 s before to 30 s after the fault), `fault.json`, `failure.json` (all of this as data).", ""]
+    return "\n".join(lines)
 
 
 def _fmt(v):

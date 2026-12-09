@@ -18,6 +18,10 @@ Diameter is predicted only in phase extrusion_ok (fiber_ok).
 
 JSON lines protocol (same as live_twin.py):
   stdout  {"ok": true, "source": ..., "groups": {...}, "machine": ..., "live": true}
+          {"camera": true|false, "cam": cam}                      frames of that camera arrive, or none for CAMERA_IDLE_S
+          {"frame": {"cam": cam, "t": t_s, "n": n, "w": w, "h": h, "jpeg": base64}}   newest frame of a camera, up to VIEW_FPS
+          {"clip": {"fault_id", "kind", "folder", "frames", "video", "webcam_frames", "webcam_video", "rows"}}   a fault's clip
+          cam: "microscope" (the measuring camera; frames without cam are its) or "webcam" (the overview webcam)
           {"session": stamp, "meta": {...}}
           {"t": t_s, "row": {device + twin columns}, "label": ...}   one per device row (10 Hz)
           {"applied": {...}, "t": t_s}
@@ -33,12 +37,19 @@ JSON lines protocol (same as live_twin.py):
           {"cmd": "fault_cancel", "fault_id": n}
           {"cmd": "fault_now", "fault_id": n}   (a queued fault skips its random wait; it goes next if another one is active)
 
+Camera (--host: {"video": true} to the Pi; --saiph: binary frames of the fred3 plugin >= 0.5.0): the last
+twin/video.py BUFFER_S seconds of frames stay in memory and nothing is written, except for faults: from PRE_S before
+a fault starts to POST_S after it ends, its clip goes to <clips>/fault_<id>_<kind>/ (frames, frames.csv, video.mp4,
+rows.csv with the machine, twin and IG columns, fault.json). <clips> is --clips, else failures/ next to --save.
+
 Queued faults start 10-20 s after queueing (or after the previous one ends) and last 2-4 min unless
 "duration_s" is given.
 Override with TWIN_FAULT_START_S / TWIN_FAULT_LAST_S ("lo,hi" in s).
 Rows get "fault" (what happened), "fault_twin" (what the twin played) and "fault_id".
 """
 import argparse
+import base64
+import collections
 import csv
 import json
 import math
@@ -52,6 +63,7 @@ from twin.contract import CONTRACT
 from twin.faults.catalog import FAULTS
 from twin.sync import DiameterObserver, ShadowTwin
 from twin.versioning import current as twin_version
+from twin import video as videolib
 
 __all__ = ["main", "csv_rows", "tcp_rows"]
 
@@ -70,6 +82,126 @@ emit_lock = threading.Lock()
 link = {"sock": None, "lock": threading.Lock(), "seq": 0}   # Pi connection
 remote = {"device": None}   # --saiph: control goes through ORION actions of that device (twin/saiph.py)
 REMOTE_FAULT_MAX_S = 300.0  # the fred3 plugin caps inject_fault's max_s here
+VIEW_FPS = 5.0              # camera frames per second sent on stdout (the app's Webcam view)
+CAMERA_IDLE_S = 5.0         # no frame for this long: the camera is reported as not connected
+ROWS_KEPT = 12000           # output rows kept for the clips (20 min at 10 Hz)
+
+
+class Camera:
+    """Frames of the machine's cameras (microscope, webcam): the Webcam stream on stdout, one buffer per camera and the
+    fault clips (the microscope's frames in the clip folder, the webcam's in its webcam/ subfolder)."""
+
+    def __init__(self):
+        self.buffers = {"microscope": videolib.FrameBuffer()}
+        self.rows = collections.deque(maxlen=ROWS_KEPT)
+        self.on = {}
+        self.last_wall = {}
+        self.last_view = {}
+        self.started = time.monotonic()
+        self.clips = None          # folder of the fault clips (--clips, or failures/ next to --save)
+        self.session = None
+        self.source = None
+        self.writing = []
+
+    @property
+    def buffer(self):
+        return self.buffers["microscope"]
+
+    def frame(self, meta, jpeg):
+        cam = str(meta.get("cam") or "microscope")
+        if cam not in self.buffers:
+            self.buffers[cam] = videolib.FrameBuffer()
+            held = self.buffer.held_from
+            if held is not None:
+                self.buffers[cam].hold(held)
+        self.buffers[cam].add(meta, jpeg)
+        now = time.monotonic()
+        self.last_wall[cam] = now
+        if self.on.get(cam) is not True:
+            self.on[cam] = True
+            emit({"camera": True, "cam": cam})
+        if now - self.last_view.get(cam, 0.0) >= 1.0 / VIEW_FPS:
+            self.last_view[cam] = now
+            emit({"frame": {"cam": cam, "t": meta.get("t_s"), "n": meta.get("n"), "w": meta.get("w"), "h": meta.get("h"),
+                            "jpeg": base64.b64encode(jpeg).decode("ascii")}})
+
+    def row(self, t, merged):
+        self.rows.append((t, merged))
+        now = time.monotonic()
+        for cam in self.buffers:
+            idle = now - self.last_wall.get(cam, self.started)
+            if self.on.get(cam) is not False and idle > CAMERA_IDLE_S:
+                self.on[cam] = False
+                emit({"camera": False, "cam": cam})
+        self.clip_tick(t)
+
+    def clip_tick(self, t, final=False):
+        """Holds the frames of an open fault and writes its clip POST_S after it ends (or now, when final)."""
+        with state.lock:
+            items = [i for i in state.queue if i.get("start_t") is not None and i["status"] in ("active", "done")
+                     and not i.get("clip")]
+            due = [i for i in items if final or (i["status"] == "done" and t >= i["end_t"] + videolib.POST_S)]
+            for item in due:
+                item["clip"] = "writing"
+            open_from = [i["start_t"] - videolib.PRE_S for i in items if i not in due]
+        for buf in list(self.buffers.values()):
+            if open_from:
+                buf.hold(min(open_from))
+        for item in due:
+            self.write(dict(item), t)
+        if not open_from:
+            for buf in list(self.buffers.values()):
+                buf.release()
+
+    def write(self, item, t_now):
+        if self.clips is None:
+            return
+        t0 = item["start_t"] - videolib.PRE_S
+        t1 = min(t_now, (item["end_t"] if item["end_t"] is not None else t_now) + videolib.POST_S)
+        frames = self.buffer.between(t0, t1)
+        webcam = self.buffers["webcam"].between(t0, t1) if "webcam" in self.buffers else []
+        rows = [r for tt, r in list(self.rows) if t0 <= tt <= t1]
+        folder = os.path.join(self.clips, "fault_%02d_%s" % (item["id"], item["kind"]))
+
+        def run():
+            try:
+                os.makedirs(folder, exist_ok=True)
+                out = videolib.write_clip(frames, folder) if frames else {"frames": 0, "seconds": 0.0, "video": None}
+                web = (videolib.write_clip(webcam, os.path.join(folder, "webcam")) if webcam
+                       else {"frames": 0, "seconds": 0.0, "video": None})
+                web_video = "webcam/" + web["video"] if web["video"] else None
+                columns = list(dict.fromkeys(k for r in rows for k in r))
+                with open(os.path.join(folder, "rows.csv"), "w", newline="", encoding="utf-8") as fh:
+                    writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
+                    writer.writeheader()
+                    writer.writerows(rows)
+                ig = any(r.get("ig_mm_latest") not in (None, "") for r in rows)
+                info = {"fault_id": item["id"], "kind": item["kind"], "label": item.get("label"), "group": item.get("group"),
+                        "twin": item.get("twin"), "physical": item.get("physical"), "note": item.get("note"),
+                        "start_t": item["start_t"], "end_t": item["end_t"], "window": [round(t0, 3), round(t1, 3)],
+                        "pre_s": videolib.PRE_S, "post_s": videolib.POST_S, "session": self.session, "source": self.source,
+                        "camera_frames": out["frames"], "video": out["video"], "webcam_frames": web["frames"],
+                        "webcam_video": web_video, "rows": len(rows), "ig": ig,
+                        "written": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                with open(os.path.join(folder, "fault.json"), "w", encoding="utf-8") as fh:
+                    json.dump(info, fh, indent=1, default=str)
+                emit({"clip": {"fault_id": item["id"], "kind": item["kind"], "folder": folder, "frames": out["frames"],
+                               "video": out["video"], "webcam_frames": web["frames"], "webcam_video": web_video,
+                               "rows": len(rows)}})
+            except Exception as exc:  # noqa: BLE001
+                emit({"warning": "the clip of fault %s could not be written: %s" % (item["kind"], exc)})
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        self.writing.append(thread)
+
+    def finish(self, t):
+        self.clip_tick(t, final=True)
+        for thread in self.writing:
+            thread.join(timeout=60)
+
+
+camera = None
 
 
 def connected():
@@ -429,6 +561,7 @@ def tcp_rows(host, port, retry_s=3.0):
             sock.settimeout(2.0)
             with link["lock"]:
                 link["sock"] = sock
+            send_pi({"video": True})            # camera frames while its feed runs (apps/fred3 frame_stream.py)
         except OSError as exc:
             emit({"warning": "cannot reach the FrED at %s:%d (%s), retrying" % (host, port, exc)})
             stop_flag.wait(retry_s)
@@ -461,6 +594,15 @@ def tcp_rows(host, port, retry_s=3.0):
                         yield "meta", msg
                     elif "row" in msg:
                         yield "row", msg["row"]
+                    elif isinstance(msg.get("frame"), dict):
+                        frame = msg["frame"]
+                        try:
+                            jpeg = base64.b64decode(str(frame.get("jpeg") or ""), validate=True)
+                        except ValueError:
+                            continue
+                        yield "frame", ({k: frame.get(k) for k in ("cam", "n", "t_s", "t_epoch", "w", "h")}, jpeg)
+                    elif "video_ack" in msg:
+                        continue
                     elif "ack" in msg:
                         emit({"actuated": msg["ack"], "id": msg.get("id")})
                     elif "phase_ack" in msg:
@@ -563,6 +705,7 @@ def main(argv=None) -> int:
                     help="actuators of the synced plant that run on the measured duty (needed to learn K2 / K); "
                          "auto: heater on the MIT machine, none on the others")
     ap.add_argument("--save", help="write every output row to this CSV")
+    ap.add_argument("--clips", help="folder of the fault clips (default: failures/ next to --save; none without either)")
     ap.add_argument("--no-stdin", action="store_true", help="do not watch stdin for stop (terminal use, tests); Ctrl+C stops")
     args = ap.parse_args(argv)
 
@@ -588,14 +731,22 @@ def main(argv=None) -> int:
     emit({"ok": True, "source": source_name, "groups": groups,
           "machine": args.machine or "auto", "live": True})
 
+    global camera
+    camera = Camera()
+    camera.source = source_name
+    camera.clips = args.clips or (os.path.join(os.path.dirname(os.path.abspath(args.save)), "failures") if args.save else None)
     shadow, stamp, n, saver, fh = None, None, 0, None, None
     # model version of this run (twin/versions.json): a constant column of the saved CSV
     version = "v" + twin_version()["version"] if args.save else None
     try:
         for kind, msg in source:
+            if kind == "frame":
+                camera.frame(*msg)
+                continue
             if kind == "meta":
                 if msg.get("stamp") != stamp:   # new session, reset the twin
                     stamp = msg.get("stamp")
+                    camera.session = stamp
                     machine = machine_for(args.machine, msg.get("meta", {}))
                     shadow = ShadowTwin(machine=machine, ig_lag_s=args.ig_lag_s, measured_column=measured,
                                         extra_column=extra, observers=observers, follow=follow,
@@ -638,6 +789,7 @@ def main(argv=None) -> int:
             merged = {**row, **{k: clean(v) for k, v in out.items()}}
             label = " · ".join(str(x) for x in (row.get("label"), row.get("phase"), row.get("fault")) if x)
             emit({"t": row.get("t_s"), "row": merged, "label": label})
+            camera.row(row.get("t_s") or 0.0, merged)
             n += 1
             if args.save:
                 if saver is None:
@@ -655,6 +807,7 @@ def main(argv=None) -> int:
     finally:
         if fh:
             fh.close()
+        camera.finish(state.last_t or 0.0)
     emit({"end": True, "rows": n})
     return 0
 

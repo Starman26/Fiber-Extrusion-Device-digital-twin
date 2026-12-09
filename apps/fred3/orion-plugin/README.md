@@ -282,8 +282,10 @@ Configuración nueva: `stream_hosts` (opcional), hosts extra separados por comas
 Mientras hay transmisión de filas y `video_fps` > 0, el plugin le pide a la máquina video (`{"video": true}` en el
 enlace; la GUI lo atiende con `twin/frame_stream.py`) y reenvía cada cuadro como **mensaje binario** en el mismo
 WebSocket: un JPEG reducido (640 px, calidad 70 por defecto en la Pi) con un segmento COM justo después del marcador
-SOI que lleva `fred3:{"n", "t_s", "t_epoch", "w", "h"}`, en el reloj de las filas. Los visores de imágenes ignoran
-ese segmento; `streaming.split_meta` lo lee. Solo espera el cuadro más nuevo: un cuadro nunca retrasa una fila.
+SOI que lleva `fred3:{"cam", "n", "t_s", "t_epoch", "w", "h"}`, en el reloj de las filas. Los visores de imágenes
+ignoran ese segmento; `streaming.split_meta` lo lee. `cam` es `microscope` (la cámara que mide) o `webcam` (la webcam
+de vista general, `twin/webcam.py`, desde 0.5.1); cada cámara va a `video_fps` y solo espera su cuadro más nuevo: un
+cuadro nunca retrasa una fila. `get_machine_info` lista en `cameras` las que transmiten.
 
 Sin cámara (no está conectada o "Start Camera Feed" está apagado) no llega ningún cuadro y `get_machine_info`
 muestra `camera: false`; las filas siguen igual, como con la galga IG. Una GUI anterior ignora el pedido de video.

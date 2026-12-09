@@ -63,6 +63,7 @@ class TwinLinkClient:
         self._video_wanted = 0                 # listeners that want camera frames (streaming.py)
         self._camera: Optional[bool] = None    # the machine's answer to {"video": true}: camera feed running
         self._frames = 0
+        self._cameras: list = []               # cameras the machine streams ("microscope", "webcam")
         self._first_row = threading.Event()
 
         self._next_id = 0
@@ -145,7 +146,7 @@ class TwinLinkClient:
 
     def add_listener(self, fn) -> None:
         """``fn(kind, payload)`` for every "row" (the row dict), "meta" ({"meta", "stamp"}) and, while some
-        listener wants video, "frame" ({"meta": {n, t_s, t_epoch, w, h}, "jpeg": bytes}); called from the reader
+        listener wants video, "frame" ({"meta": {cam, n, t_s, t_epoch, w, h}, "jpeg": bytes}); called from the reader
         thread, it must not block."""
         with self._lock:
             if fn not in self._listeners:
@@ -187,6 +188,7 @@ class TwinLinkClient:
                                     if self.connected else None),
                 "last_link_error": self._last_error,
                 "camera": self._camera,
+                "cameras": list(self._cameras),
                 "frames_received": self._frames,
             }
 
@@ -390,14 +392,20 @@ class TwinLinkClient:
                 jpeg = base64.b64decode(str(frame.get("jpeg") or ""), validate=True)
             except ValueError:
                 return
+            meta = {k: frame.get(k) for k in ("n", "t_s", "t_epoch", "w", "h")}
+            meta["cam"] = str(frame.get("cam") or "microscope")
             with self._lock:
                 self._frames += 1
                 self._camera = True
-            self._notify("frame", {"meta": {k: frame.get(k) for k in ("n", "t_s", "t_epoch", "w", "h")}, "jpeg": jpeg})
+                if meta["cam"] not in self._cameras:
+                    self._cameras.append(meta["cam"])
+            self._notify("frame", {"meta": meta, "jpeg": jpeg})
             return
         if "video_ack" in msg:
             with self._lock:
                 self._camera = bool(msg.get("camera"))
+                if isinstance(msg.get("cameras"), list):
+                    self._cameras = [str(c) for c in msg["cameras"]]
         if "meta" in msg:
             with self._lock:
                 self._meta = msg.get("meta") if isinstance(msg.get("meta"), dict) else {}

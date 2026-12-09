@@ -17,9 +17,11 @@ if the link to the relay is slow the oldest waiting row is dropped and counted.
 
 Camera frames ride on the same socket, as binary messages, while the machine's
 camera feed runs and ``video_fps`` (device config) is above 0: the link asks the
-machine for video ({"video": true}) and only the newest frame waits, never in
-front of a row. Each frame is a JPEG that carries its own time: a COM segment
-right after the SOI marker holds ``fred3:{"n", "t_s", "t_epoch", "w", "h"}``
+machine for video ({"video": true}) and only the newest frame of each camera
+waits, never in front of a row; each camera ("microscope", the measuring one, and
+"webcam", the overview webcam) is sent at ``video_fps``. Each frame is a JPEG that
+carries its camera and its time: a COM segment right after the SOI marker holds
+``fred3:{"cam", "n", "t_s", "t_epoch", "w", "h"}``
 (``with_meta`` / ``split_meta``), so a reader lines it up with the rows; image
 viewers ignore COM segments.
 
@@ -123,7 +125,8 @@ class RowPublisher(threading.Thread):
         self.dropped = 0
         self.video_fps = float(video_fps)
         self.max_frame_bytes = int(max_frame_bytes)
-        self._frame: Optional[dict] = None     # the newest frame not sent yet
+        self._frame: dict = {}                 # cam -> the newest frame not sent yet
+        self._frame_at: dict = {}              # cam -> when one was last sent
         self.frames = 0
         self.frames_skipped = 0
         self.started = time.monotonic()
@@ -132,9 +135,10 @@ class RowPublisher(threading.Thread):
     # ── link side (called from the link's reader thread) ─────────────────────
     def _listen(self, kind: str, payload: Any) -> None:
         if kind == "frame":
-            if self._frame is not None:
+            cam = str((payload.get("meta") or {}).get("cam") or "microscope")
+            if self._frame.get(cam) is not None:
                 self.frames_skipped += 1
-            self._frame = payload                # the newest replaces one not sent yet
+            self._frame[cam] = payload           # the newest replaces one of that camera not sent yet
             return
         item = (kind, payload)
         try:
@@ -179,24 +183,25 @@ class RowPublisher(threading.Thread):
         self.bytes += len(data)
         return True
 
-    def _send_frame(self, ws: Any, last_at: float) -> float:
-        """The newest frame, if one is waiting and the video rate allows it; returns when a frame was last sent."""
-        frame = self._frame
-        now = time.monotonic()
-        if frame is None or now - last_at < 1.0 / self.video_fps:
-            return last_at
-        self._frame = None
-        try:
-            data = with_meta(frame["jpeg"], frame["meta"])
-        except (KeyError, TypeError, ValueError):
-            return last_at
-        if len(data) > self.max_frame_bytes:
-            self.frames_skipped += 1
-            return now
-        ws.send(data)
-        self.frames += 1
-        self.bytes += len(data)
-        return now
+    def _send_frames(self, ws: Any) -> None:
+        """The newest frame of each camera, if one is waiting and that camera's video rate allows it."""
+        for cam in list(self._frame):
+            frame = self._frame.get(cam)
+            now = time.monotonic()
+            if frame is None or now - self._frame_at.get(cam, -float("inf")) < 1.0 / self.video_fps:
+                continue
+            self._frame[cam] = None
+            try:
+                data = with_meta(frame["jpeg"], frame["meta"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            self._frame_at[cam] = now
+            if len(data) > self.max_frame_bytes:
+                self.frames_skipped += 1
+                continue
+            ws.send(data)
+            self.frames += 1
+            self.bytes += len(data)
 
     def run(self) -> None:
         try:
@@ -219,7 +224,7 @@ class RowPublisher(threading.Thread):
                     self._send(ws, {"meta": meta, "stamp": stamp})
                 every_row = self.rate_hz >= protocol.ROW_RATE_HZ - 1e-9
                 period = 1.0 / self.rate_hz
-                last_row_at = last_frame_at = -float("inf")
+                last_row_at = -float("inf")
                 while not self._halt.is_set():
                     if time.monotonic() - self.started > self.max_seconds:
                         self.stop("time limit reached")
@@ -237,7 +242,7 @@ class RowPublisher(threading.Thread):
                             if self._send(ws, {"row": payload}):
                                 self.rows += 1
                     if video:
-                        last_frame_at = self._send_frame(ws, last_frame_at)
+                        self._send_frames(ws)
         except Exception as exc:  # noqa: BLE001 — closed by the server, network gone
             name = type(exc).__name__
             if "ConnectionClosed" in name:

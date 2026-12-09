@@ -27,6 +27,7 @@ const TWIN_TABS = [
   { id: 'real', label: 'Physical Device' },
   { id: 'twin', label: 'Digital Twin' },
   { id: 'failure', label: 'Failure' },
+  { id: 'webcam', label: 'Webcam' },
   { id: 'compare', label: 'Compare' },
 ]
 
@@ -555,9 +556,9 @@ export default function PlayBack() {
   const [twinRangeSlot, setTwinRangeSlot] = useState(null)
   const [mapOpened, setMapOpened] = useState(false)
   const [twinView, setTwinView] = useState('figure')
-  // Physical Device and Compare need data from the FrED: shown only while the twin is connected to it
+  // Physical Device, Webcam and Compare need data from the FrED: shown only while the twin is connected to it
   const [fredOn, setFredOn] = useState(false)
-  const FRED_ONLY = ['real', 'compare']
+  const FRED_ONLY = ['real', 'webcam', 'compare']
   const twinTabs = fredOn ? TWIN_TABS : TWIN_TABS.filter((item) => !FRED_ONLY.includes(item.id))
   const shownTwinView = twinTabs.some((item) => item.id === twinView) ? twinView : 'twin'
   if (pane === 'modelation' && !mapOpened) setMapOpened(true)

@@ -158,7 +158,8 @@ const localStamp = () => {
 
 const fredArgs = (root, request, file) => {
   const script = path.join(root, 'apps', 'scripts', 'shadow_twin.py')
-  const args = ['-u', script, '--save', path.join(root, 'outputs', file)]
+  // fault clips (camera, rows, fault.json; twin/video.py) of this run: outputs/failures/shadow_<stamp>/
+  const args = ['-u', script, '--save', path.join(root, 'outputs', file), '--clips', path.join(root, 'outputs', 'failures', file.replace(/\.csv$/, ''))]
   if (request.replay) args.push('--replay', String(request.replay), '--speed', String(Number(request.speed) || 1))
   else if (request.saiph) args.push('--saiph', String(request.saiph))
   else args.push('--host', String(request.host), '--port', String(Number(request.port) || 5555))
@@ -490,7 +491,10 @@ async function dispatchWorkflows(route, req, res, root, python) {
     if (busy) { send(409, { ok: false, error: 'a workflow is already running' }); return true }
     const id = String(++workflowSeq)
     const script = path.join(root, 'apps', 'scripts', 'workflow_run.py')
-    const child = track(spawn(python, ['-u', script, target, '--out', path.join(root, 'outputs', 'workflows', 'runs')], { cwd: root, windowsHide: true, env: pyEnv() }))
+    // connect over MCP: the Python that has orion-bridge runs it (the shadow twin it starts uses the same one)
+    let overMcp = false
+    try { overMcp = (JSON.parse(fs.readFileSync(target, 'utf8')).steps || []).some((s) => s && s.type === 'connect' && s.via === 'mcp') } catch { /* the runner reports a bad file */ }
+    const child = track(spawn(overMcp ? findOrion().python : python, ['-u', script, target, '--out', path.join(root, 'outputs', 'workflows', 'runs')], { cwd: root, windowsHide: true, env: pyEnv() }))
     const run = { child, lines: [], clients: new Set(), done: false, file: body.file, started_at: new Date().toISOString() }
     workflowRuns.set(id, run)
     let buffer = ''
@@ -549,6 +553,63 @@ async function dispatchWorkflows(route, req, res, root, python) {
   return false
 }
 
+// ---- Agent skeletons (apps/scripts/agent_skeleton.py): <project>/agents/<id>.json, then examples/agents
+const agentDirs = (root) => ({
+  project: path.join(currentProject() || root, 'agents'),
+  examples: path.join(root, 'examples', 'agents')
+})
+const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/
+
+async function dispatchAgents(route, req, res, root, python) {
+  const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+  const post = req.method === 'POST'
+  const script = path.join(root, 'apps', 'scripts', 'agent_skeleton.py')
+
+  if (route === '/api/agents' && !post) {
+    send(200, await runJson(python, script, 'list', null, root))
+    return true
+  }
+  if (route === '/api/agents/one') {
+    const id = new URL(req.url, 'http://127.0.0.1').searchParams.get('id') || ''
+    if (!AGENT_ID.test(id)) { send(400, { ok: false, error: 'not an agent id' }); return true }
+    for (const [source, dir] of Object.entries(agentDirs(root))) {
+      const file = path.join(dir, `${id}.json`)
+      if (!fs.existsSync(file)) continue
+      try { send(200, { ok: true, id, source, agent: JSON.parse(fs.readFileSync(file, 'utf8')) }) } catch (error) { send(500, { ok: false, error: error.message }) }
+      return true
+    }
+    send(404, { ok: false, error: 'no such agent' })
+    return true
+  }
+  if (route === '/api/agents/knowledge' && post) {
+    const body = await readJson(req)
+    send(200, await runJson(python, script, 'knowledge', { folder: body.folder }, root))
+    return true
+  }
+  if (route === '/api/agents/save' && post) {
+    const body = await readJson(req)
+    const id = String(body.id || '')
+    if (!AGENT_ID.test(id)) { send(200, { ok: false, errors: ['id: lowercase letters, digits, _ or -, up to 48'] }); return true }
+    const check = await runJson(python, script, 'validate', { agent: body.agent }, root)
+    if (!check.ok) { send(200, { ok: false, errors: check.errors || [check.error] }); return true }
+    const dir = agentDirs(root).project
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, `${id}.json`), `${JSON.stringify(body.agent, null, 2)}\n`)
+    send(200, { ok: true, id, source: 'project', ...(await runJson(python, script, 'list', null, root)) })
+    return true
+  }
+  if (route === '/api/agents/delete' && post) {
+    const body = await readJson(req)
+    const id = String(body.id || '')
+    if (!AGENT_ID.test(id)) { send(400, { ok: false, error: 'not an agent id' }); return true }
+    const file = path.join(agentDirs(root).project, `${id}.json`)
+    if (fs.existsSync(file)) fs.unlinkSync(file)
+    send(200, await runJson(python, script, 'list', null, root))
+    return true
+  }
+  return false
+}
+
 function handleApi(req, res, options) {
   let url
   try {
@@ -570,6 +631,7 @@ async function dispatch(url, req, res, options) {
 
   if ((route.startsWith('/api/orion/') || route.startsWith('/api/ai/')) && (await dispatchAi(route, req, res, root))) return
   if (route.startsWith('/api/workflows') && (await dispatchWorkflows(route, req, res, root, python))) return
+  if (route.startsWith('/api/agents') && (await dispatchAgents(route, req, res, root, python))) return
 
   // Variable map of the twin (Modelation view), built from the current code on every request
   // Model version (twin/versions.json); registers a new one if the twin code changed
@@ -727,7 +789,7 @@ async function dispatch(url, req, res, options) {
     const args = request.kind === 'fred' ? fredArgs(root, request, file) : ['-u', liveScript]
     // over MCP the rows come through ORION: the Python that has orion-bridge runs the twin
     const child = track(spawn(request.saiph ? findOrion().python : python, args, { cwd: root, windowsHide: true, env: pyEnv() }))
-    const run = { child, lines: [], clients: new Set(), done: false, file }
+    const run = { child, lines: [], frames: {}, clients: new Set(), done: false, file }
     live.set(id, run)
     let buffer = ''
     child.stdout.on('data', (chunk) => {
@@ -737,7 +799,9 @@ async function dispatch(url, req, res, options) {
         const line = buffer.slice(0, k).trim()
         buffer = buffer.slice(k + 1)
         if (!line) continue
-        run.lines.push(line)
+        // camera frames are not kept for clients that join later: only the newest one of each camera is
+        if (line.startsWith('{"frame"')) run.frames[/"cam": ?"webcam"/.test(line.slice(0, 40)) ? 'webcam' : 'microscope'] = line
+        else run.lines.push(line)
         for (const client of run.clients) client.write(`data: ${line}\n\n`)
       }
     })
@@ -789,6 +853,7 @@ async function dispatch(url, req, res, options) {
     if (!run) { res.statusCode = 404; res.end(JSON.stringify({ ok: false, error: 'no such live run' })); return }
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' })
     for (const line of run.lines) res.write(`data: ${line}\n\n`)
+    for (const line of Object.values(run.frames || {})) res.write(`data: ${line}\n\n`)
     if (run.done) { res.end(); return }
     run.clients.add(res)
     req.on('close', () => run.clients.delete(res))

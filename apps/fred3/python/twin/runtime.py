@@ -41,6 +41,7 @@ class TwinRuntime:
         self.frames = None
         self.link = None
         self.video = None
+        self.webcam = None
         self.control = None
         self.faults = None
         self.fake_hw = None
@@ -170,18 +171,25 @@ class TwinRuntime:
                        % faults.T_MAX)
 
     def _start_video(self):
-        """Camera frames for the twin (frame_stream.py), when the camera model and the link run."""
+        """Camera frames for the twin (frame_stream.py): the measuring camera when the camera model runs, and the
+        overview webcam (webcam.py) when there is one."""
         if self.link is None:
             return
         try:
             from . import camera_measure, frame_stream
-            if not camera_measure.ACTIVE or not frame_stream.enabled():
+            if not frame_stream.enabled():
                 return
-            self.video = frame_stream.FrameStream(self.link, self.recorder.t0).start()
-            camera_measure.stream = self.video
-            self.link.camera = self.video
+            if camera_measure.ACTIVE:
+                self.video = frame_stream.FrameStream(self.link, self.recorder.t0).start()
+                camera_measure.stream = self.video
+                self.link.cameras["microscope"] = self.video
         except Exception as exc:
-            print("[frame_stream] not started: %s" % exc)
+            print("[frame_stream] microscope video not started: %s" % exc)
+        try:
+            from . import frame_stream, webcam
+            self.webcam = webcam.start(self.link, self.recorder.t0, fake=self.fake)
+        except Exception as exc:
+            print("[webcam] not started: %s" % exc)
 
     def status_text(self):
         """Three short lines for the status label next to the two buttons."""
@@ -224,6 +232,8 @@ class TwinRuntime:
             self.window.data_manager.twin_event = None
         if self.video is not None:
             self.video.stop()
+        if self.webcam is not None:
+            self.webcam.stop()
         if self.link is not None:
             self.link.stop()
         if self.frames is not None:

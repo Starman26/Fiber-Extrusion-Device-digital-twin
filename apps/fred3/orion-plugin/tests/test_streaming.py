@@ -237,15 +237,18 @@ def test_camera_frames_ride_with_the_rows_and_carry_their_time(mock_dev, relay):
     assert relay.connected.wait(3.0)
     assert wait_until(lambda: len(relay.frames()) >= 5, timeout=4.0)
     meta, data = relay.frames()[-1]
-    assert data[:2] == bytes([0xFF, 0xD8]) and set(meta) == {"n", "t_s", "t_epoch", "w", "h"}
+    assert data[:2] == bytes([0xFF, 0xD8]) and set(meta) == {"cam", "n", "t_s", "t_epoch", "w", "h"}
     rows = relay.rows()
     assert rows and abs(meta["t_s"] - rows[-1]["t_s"]) < 2.0           # on the clock of the rows
-    ns = [m["n"] for m, _ in relay.frames()]
-    assert ns == sorted(ns)
+    by_cam = {}
+    for m, _ in relay.frames():
+        by_cam.setdefault(m["cam"], []).append(m["n"])
+    assert set(by_cam) == {"microscope", "webcam"}                     # both cameras, each in its own order
+    assert all(ns == sorted(ns) for ns in by_cam.values())
     status = h._stream.status()
     assert status["frames"] >= 5 and status["video_fps"] == streaming.VIDEO_FPS
     assert len(relay.rows()) / (time.monotonic() - h._stream.started) > 7.0    # frames never slow the rows
-    assert h._link.info()["camera"] is True
+    assert h._link.info()["camera"] is True and sorted(h._link.info()["cameras"]) == ["microscope", "webcam"]
     h.handle("_stream_stop", {"stream_id": "s1"})
     assert wait_until(lambda: h._link._video_wanted == 0)
 
@@ -261,7 +264,7 @@ def test_video_fps_zero_sends_rows_only(mock_dev, relay):
 
 def test_no_camera_feed_means_no_frames_and_the_link_says_so(mock_dev, relay):
     h = mock_dev()
-    h._mock.camera = False
+    h._mock.camera = h._mock.webcam = False
     h.handle("_stream_start", params(relay))
     assert relay.connected.wait(3.0)
     assert wait_until(lambda: h._link.info()["camera"] is False, timeout=3.0)

@@ -60,6 +60,7 @@ class MockFred3Server:
         self.remote_until = 0.0
         self.machine_ready = True                   # False: ESP32 or camera not connected
         self.camera = True                          # False: no camera feed, a video request gets camera false
+        self.webcam = True                          # the overview webcam (cam "webcam") next to the microscope
         self.video_clients: set = set()
         self.frame_n = 0
         self.legacy = bool(legacy)              # True: ignore "stop" / "status" like the older GUI
@@ -334,7 +335,8 @@ class MockFred3Server:
         if "video" in msg:
             with self.lock:
                 (self.video_clients.add if msg["video"] else self.video_clients.discard)(conn)
-            reply({"video_ack": bool(msg["video"]), "camera": self.camera})
+            cams = (["microscope"] if self.camera else []) + (["webcam"] if self.webcam else [])
+            reply({"video_ack": bool(msg["video"]), "camera": bool(cams), "cameras": cams})
         elif "ping" in msg:
             self.last_ping = time.time()
             self.pings += 1
@@ -472,15 +474,17 @@ class MockFred3Server:
                 for conn in clients:
                     self._send(conn, {"row": row})
                 self._rows_sent = getattr(self, "_rows_sent", 0) + 1
-                if self.camera and self._rows_sent % VIDEO_EVERY_ROWS == 0:
+                cams = (["microscope"] if self.camera else []) + (["webcam"] if self.webcam else [])
+                if cams and self._rows_sent % VIDEO_EVERY_ROWS == 0:
                     with self.lock:
                         watchers = [c for c in self.video_clients if c in clients]
                     if watchers:
                         self.frame_n += 1
-                        frame = {"n": self.frame_n, "t_s": row.get("t_s"), "t_epoch": row.get("t_epoch"),
-                                 "w": 48, "h": 24, "jpeg": MOCK_JPEG_B64}
-                        for conn in watchers:
-                            self._send(conn, {"frame": frame})
+                        for cam in cams:
+                            frame = {"cam": cam, "n": self.frame_n, "t_s": row.get("t_s"), "t_epoch": row.get("t_epoch"),
+                                     "w": 48, "h": 24, "jpeg": MOCK_JPEG_B64}
+                            for conn in watchers:
+                                self._send(conn, {"frame": frame})
             next_tick += self.row_period_s
             delay = next_tick - time.time()
             if delay < -1.0:

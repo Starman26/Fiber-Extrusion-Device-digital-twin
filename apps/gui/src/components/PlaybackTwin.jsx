@@ -7,6 +7,7 @@ import TwinCharts, { CodeButton, useChartSpec, useTwinCharts } from './TwinChart
 import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
 import ChartFocus from './ChartFocus.jsx'
 import ProcessFigure from './ProcessFigure.jsx'
+import WebcamView, { cameraStore } from './WebcamView.jsx'
 import { isShadowed } from '../chartSpec.js'
 import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFaultNow, startFred, startLive } from '../liveTwin.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
@@ -1044,6 +1045,8 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   }
   useEffect(() => { if (via === 'mcp') loadDevices() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [fredOn, setFredOn] = useState(false)
+  const cam = useRef(null)
+  if (!cam.current) cam.current = cameraStore()
   const [fredMode, setFredMode] = useState('watch') // 'watch' | 'control'
   // The tab bar shows Physical Device and Compare only while the FrED is connected
   useEffect(() => { onFredOn(fredOn) }, [fredOn]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1298,6 +1301,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const openLive = (id) => {
     const live = { id, store: null, source: null, timer: null, pending: {}, started: performance.now() }
     liveRef.current = live
+    cam.current.reset()
     nRef.current = 0
     setData(null)
     // model version of this run; also registers a new one if the twin code changed since the last run
@@ -1310,6 +1314,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       if (msg.ok === false) { setError(msg.error); finish({ stopped: true }); return }
       if (msg.ok === true) { live.store = liveStore({ ...msg, id: `live-${id}` }, live.file ? LIVE_ROWS : Infinity); return }
       if (msg.row) { live.store?.push(msg); if (live.warned) { live.warned = false; setError('') } return }
+      if (cam.current.take(msg)) return
       if (msg.actuate_sent) { setActStatus({ ok: true, text: `Sent: ${actuateText(msg.actuate_sent)} · waiting for the FrED…` }); return }
       if (msg.actuated) { setActStatus({ ok: true, applied: msg.actuated, text: `FrED applied: ${actuateText(msg.actuated)}` }); return }
       if (msg.phase_ack) {
@@ -1444,13 +1449,13 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
 
   return (
     <div className="playback-twin with-gauge">
-      {barSlot && chartView !== 'figure' && createPortal(
+      {barSlot && chartView !== 'figure' && chartView !== 'webcam' && createPortal(
         <CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />,
         barSlot,
       )}
       <div className="playback-twin-stage">
       <div className="playback-twin-body">
-      {chartView === 'figure' ? <ProcessFigure data={data} idx={statusIdx} /> : (
+      {chartView === 'figure' ? <ProcessFigure data={data} idx={statusIdx} /> : chartView === 'webcam' ? <WebcamView store={cam.current} connected={fredOn} /> : (
       <>
       <DiameterGauge
         session={gaugeSession}
@@ -1507,10 +1512,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           onChange={onCut}
           open={dockOpen}
           onToggle={() => setDockOpen((value) => !value)}
-          // Start/End only for the twin alone, next to the view selector, and not while it runs or a connected FrED
-          // runs live: there is nothing to cut until the run stops
-          fieldsSlot={rangeSlot}
-          hideFields={fredOn || running}
+          // No Start/End in the twin: it runs without an end, so there is no period to type in
+          hideFields
+          // Nothing run yet: no span to show (the twin has no planned length)
+          empty={!data?.t?.length}
           actions={(
             <div className="playback-dock-actions">
               <button type="button" className="playback-pill playback-play" onClick={run} aria-pressed={running}>
@@ -1522,7 +1527,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
                 {fredOn ? 'Disconnect' : (running ? 'Stop' : 'Run twin')}
               </button>
               {/* While the twin runs (or follows the FrED live) the range follows the run, so no Whole session */}
-              {!running && !fredOn && (
+              {!running && !fredOn && data?.t?.length > 0 && (
                 <button type="button" className="playback-pill" onClick={wholeSession}>Whole session</button>
               )}
               {!running && (data || paused) && (
