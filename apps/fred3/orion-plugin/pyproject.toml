@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "orion-bridge-fred3"
+version = "0.5.0"
+description = "ORION Bridge plugin for the FrED 3.0 filament-extrusion machine (Raspberry Pi GUI + ESP32) over its twin link (TCP, JSON lines, port 5555): live telemetry, setpoints, fiber phase labels, remote permissions, bounded physical fault injection and whole fault experiments, starting the machine's program, play/stop of four loops, and live rows for a digital twin elsewhere through the ORION relay"
+requires-python = ">=3.9"
+# capability_cards landed in orion-bridge 3.3. The plugin itself uses only the
+# standard library, so the bridge can load it from a .zip without pip.
+dependencies = ["orion-bridge>=3.3"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.entry-points."orion_bridge.handlers"]
+fred3 = "orion_bridge_fred3.handler:Fred3Handler"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["orion_bridge_fred3*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"

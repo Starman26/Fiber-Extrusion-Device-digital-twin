@@ -24,6 +24,20 @@ jobs:
         run: python -m pip install -r requirements.txt opencv-python-headless pyyaml pyserial
       - run: python -m pytest -q
 
+  fred3-plugin:
+    # The ORION plugin of the FrED (apps/fred3/orion-plugin) and the camera stream of the Pi's twin link
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install orion-bridge websockets pytest opencv-python-headless numpy
+      - run: python -m pytest -q apps/fred3/orion-plugin/tests
+      - run: python -m pytest -q apps/fred3/tests/test_frame_stream.py
+
   gui:
     runs-on: ubuntu-latest
     timeout-minutes: 20

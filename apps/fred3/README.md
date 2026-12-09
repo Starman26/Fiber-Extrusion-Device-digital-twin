@@ -7,8 +7,9 @@ start-up: the GUI is started the normal way (`python main.py`, or the PyInstalle
 
 It is the machine side of the Digital Twin Modeler repository (`apps/fred3`): `firmware/` is the ESP32 firmware
 with the fix that reports the PID duties, `tools/` the offline camera tools (`calibrate_camera.py`,
-`inspect_frame.py`, `compare_camera_ig.py`), `packaging/build_deb.sh` builds the Debian package and
-`.github/workflows/fred3-deb.yml` attaches it to a release. The twin that reads this machine is `twin/` at the root
+`inspect_frame.py`, `compare_camera_ig.py`) and `update_pi.sh` (the Pi's update from GitHub), `orion-plugin/` the
+ORION Bridge plugin `orion-bridge-fred3` that puts this machine on ORION (its own README, in Spanish),
+`packaging/build_deb.sh` builds the Debian package and `.github/workflows/fred3-deb.yml` attaches it to a release. The twin that reads this machine is `twin/` at the root
 of the repository (`python -m twin.shadow --host <pi-ip>`, or Connect in the app's Digital Twin tab); the columns
 both sides share are `twin/contract.json`, checked against `python/twin/recorder.py` by
 `validation/test_fred3_device.py`, which also runs the checks below that need no Qt.
@@ -67,6 +68,32 @@ Results go to `~/fred3_results/` (`FRED3_RESULTS` overrides): `session_<stamp>.c
 
 Closing the window works as before (exit confirmation, STOP_ALL). Ctrl+C / SIGTERM stop every actuator and save
 everything without the dialog.
+
+## Update on the Pi
+
+The Pi keeps a sparse clone of this repository (only `apps/fred3`, with the GUI images from Git LFS) and updates it
+with `git pull`, so nothing is copied by hand. Once, with Python 3.13 and `git-lfs` (`sudo apt install git git-lfs`):
+
+```sh
+git lfs install
+git clone --filter=blob:none --sparse https://github.com/Starman26/Fiber-Extrusion-Device-digital-twin.git ~/fred-twin
+cd ~/fred-twin && git sparse-checkout set apps/fred3
+sh apps/fred3/tools/update_pi.sh
+```
+
+After every push, on the Pi:
+
+```sh
+sh ~/fred-twin/apps/fred3/tools/update_pi.sh           # --check: only list what is new
+```
+
+It pulls (fast-forward only), fetches the images, creates `apps/fred3/.venv` the first time and reinstalls the
+libraries only when `requirements.txt` changed, and installs `orion-plugin/` into the bridge's Python (`ORION_PYTHON`,
+else the pipx venv of orion-bridge, else the one behind `orion`) when its version or files changed (`--plugin` forces
+it). It stops if files of `apps/fred3` were edited on the Pi. Then restart the GUI (`apps/fred3/.venv/bin/python
+main.py`) and the bridge; with `--restart` it does it for the systemd units named in `FRED3_SERVICE` /
+`ORION_SERVICE`. Results and the camera calibration live outside the clone (`~/fred3_results`,
+`~/.config/fred3-twin`), so a pull never touches them. The `.deb` below stays for fixed versions.
 
 ## What changed
 
