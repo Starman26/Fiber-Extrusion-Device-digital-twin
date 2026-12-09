@@ -1,6 +1,7 @@
 #!/bin/sh
 # Updates the FrED 3.0 side on the Raspberry Pi from GitHub: the GUI with the twin link (apps/fred3) and the ORION
-# plugin (apps/fred3/orion-plugin), in a sparse clone of the twin repository (apps/fred3/README.md, "Update on the Pi").
+# plugin (apps/fred3/orion-plugin), in a sparse clone of the twin repository (apps/fred3/README.md, "Update on the Pi"),
+# and installs the `fred` command (tools/fred.sh) in ~/.local/bin. Also run as `fred update`.
 #
 #   sh apps/fred3/tools/update_pi.sh            pull, then install what changed
 #   sh apps/fred3/tools/update_pi.sh --check    only show what is new on GitHub
@@ -13,11 +14,13 @@ set -eu
 CHECK=0
 RESTART=0
 FORCE_PLUGIN=0
+PULLED_FROM=""
 for arg in "$@"; do
     case "$arg" in
         --check) CHECK=1 ;;
         --restart) RESTART=1 ;;
         --plugin) FORCE_PLUGIN=1 ;;
+        --pulled-from=*) PULLED_FROM=${arg#--pulled-from=} ;;
         -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
@@ -33,6 +36,7 @@ fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 git lfs version >/dev/null 2>&1 || fail "git-lfs is missing (the GUI images are in Git LFS): sudo apt install git-lfs && git lfs install"
 
+if [ -z "$PULLED_FROM" ]; then
 say "GitHub"
 git fetch --quiet
 UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}')
@@ -47,6 +51,15 @@ $LOCAL"
 OLD=$(git rev-parse HEAD)
 git pull --ff-only --quiet || fail "git pull --ff-only did not apply (this Pi's branch went its own way)"
 git lfs pull --include "apps/fred3/images/*"
+# the rest is done by the version of this script that just arrived
+if ! git diff --quiet "$OLD" HEAD -- apps/fred3/tools/update_pi.sh; then
+    [ "$RESTART" = 1 ] && set -- --restart || set --
+    [ "$FORCE_PLUGIN" = 1 ] && set -- "$@" --plugin
+    exec sh "$HERE/tools/update_pi.sh" --pulled-from="$OLD" "$@"
+fi
+else
+OLD=$PULLED_FROM
+fi
 HEAD_NOW=$(git rev-parse HEAD)
 changed() { [ "$OLD" != "$HEAD_NOW" ] && ! git diff --quiet "$OLD" "$HEAD_NOW" -- "$1"; }
 
@@ -61,6 +74,17 @@ elif changed apps/fred3/requirements.txt; then
 else
     echo "libraries unchanged"
 fi
+
+say "fred command"
+BIN="$HOME/.local/bin"
+mkdir -p "$BIN"
+printf '#!/bin/sh\nexec sh "%s" "$@"\n' "$HERE/tools/fred.sh" > "$BIN/fred"
+chmod +x "$BIN/fred"
+echo "$BIN/fred -> $HERE/tools/fred.sh"
+case ":$PATH:" in
+    *":$BIN:"*) ;;
+    *) echo "$BIN is not in PATH yet: open a new terminal (or log in again) before typing fred" ;;
+esac
 
 say "ORION plugin"
 BRIDGE_PY=${ORION_PYTHON:-}
@@ -93,5 +117,5 @@ if [ "$RESTART" = 1 ]; then
     done
     [ -n "${FRED3_SERVICE:-}${ORION_SERVICE:-}" ] || echo "--restart: set FRED3_SERVICE and/or ORION_SERVICE to the unit names"
 else
-    echo "Restart the GUI ($HERE/.venv/bin/python main.py) and the bridge for the new code to run."
+    echo "Close the FrED (and its bridge) and start it again with: fred"
 fi

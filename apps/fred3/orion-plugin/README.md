@@ -38,8 +38,8 @@ motores reales, sin que haga falta una persona al lado. Las reglas que lo acotan
 ## Instalación
 
 Desde 0.5.0 el plugin vive en el repositorio del twin, en `apps/fred3/orion-plugin` (antes `results/plugins` y zips
-sueltos). En la Pi lo instala y actualiza `sh apps/fred3/tools/update_pi.sh` junto con la GUI
-(`apps/fred3/README.md`, "Update on the Pi"); lo de abajo es para hacerlo a mano.
+sueltos). En la Pi lo instala y actualiza `fred update` (`apps/fred3/tools/update_pi.sh`) junto con la GUI, y `fred`
+arranca la GUI y el bridge juntos (`apps/fred3/README.md`, "Update on the Pi"); lo de abajo es para hacerlo a mano.
 
 Cargar el `.zip` desde el Plugin Tester del bridge (no se instala nada con pip), o en modo desarrollo:
 

@@ -7,7 +7,8 @@ start-up: the GUI is started the normal way (`python main.py`, or the PyInstalle
 
 It is the machine side of the Digital Twin Modeler repository (`apps/fred3`): `firmware/` is the ESP32 firmware
 with the fix that reports the PID duties, `tools/` the offline camera tools (`calibrate_camera.py`,
-`inspect_frame.py`, `compare_camera_ig.py`) and `update_pi.sh` (the Pi's update from GitHub), `orion-plugin/` the
+`inspect_frame.py`, `compare_camera_ig.py`), `update_pi.sh` (the Pi's update from GitHub) and `fred.sh` (the Pi's
+`fred` command), `orion-plugin/` the
 ORION Bridge plugin `orion-bridge-fred3` that puts this machine on ORION (its own README, in Spanish),
 `packaging/build_deb.sh` builds the Debian package and `.github/workflows/fred3-deb.yml` attaches it to a release. The twin that reads this machine is `twin/` at the root
 of the repository (`python -m twin.shadow --host <pi-ip>`, or Connect in the app's Digital Twin tab); the columns
@@ -81,18 +82,34 @@ cd ~/fred-twin && git sparse-checkout set apps/fred3
 sh apps/fred3/tools/update_pi.sh
 ```
 
+That also installs the `fred` command in `~/.local/bin` (a new terminal picks it up). From then on:
+
+| Command | Does |
+|---|---|
+| `fred` | the GUI with the twin link and, beside it, the ORION bridge (`orion --start`, log `~/.orion/logs/fred3_bridge.log`); closing the GUI stops the bridge |
+| `fred gui [args]` | only the GUI (`main.py` arguments pass through) |
+| `fred fake` | the GUI with simulated ESP32, camera and IG, no bridge |
+| `fred orion` | only the bridge, in the terminal |
+| `fred update` | the update below (`--check`, `--plugin`, `--restart`) |
+
+Over SSH the GUI opens on the Pi's screen (`DISPLAY=:0` when no display is set). Optional settings in
+`~/.config/fred3-twin/fred.env`: `FRED_ORION=0` never starts the bridge, `FRED_ORION_PROFILE=<name>` starts that
+bridge profile (`orion --list`) instead of the default one. The FrED device of the bridge is set up once (`orion`
+window, `type = "fred3"`, `host = "127.0.0.1"`) and is kept across updates; to let ORION open the GUI itself, give it
+`gui_command = "/home/pi/.local/bin/fred gui"` and `gui_cwd = "/home/pi/fred-twin/apps/fred3"`.
+
 After every push, on the Pi:
 
 ```sh
-sh ~/fred-twin/apps/fred3/tools/update_pi.sh           # --check: only list what is new
+fred update           # --check: only list what is new
 ```
 
 It pulls (fast-forward only), fetches the images, creates `apps/fred3/.venv` the first time and reinstalls the
 libraries only when `requirements.txt` changed, and installs `orion-plugin/` into the bridge's Python (`ORION_PYTHON`,
 else the pipx venv of orion-bridge, else the one behind `orion`) when its version or files changed (`--plugin` forces
-it). It stops if files of `apps/fred3` were edited on the Pi. Then restart the GUI (`apps/fred3/.venv/bin/python
-main.py`) and the bridge; with `--restart` it does it for the systemd units named in `FRED3_SERVICE` /
-`ORION_SERVICE`. Results and the camera calibration live outside the clone (`~/fred3_results`,
+it). When the pull brings a new `update_pi.sh`, that new version finishes the update. It stops if files of
+`apps/fred3` were edited on the Pi. Then close the FrED and start it again with `fred`; with `--restart` it restarts
+the systemd units named in `FRED3_SERVICE` / `ORION_SERVICE` instead. Results and the camera calibration live outside the clone (`~/fred3_results`,
 `~/.config/fred3-twin`), so a pull never touches them. The `.deb` below stays for fixed versions.
 
 ## What changed

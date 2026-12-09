@@ -16,6 +16,9 @@ Requests from the PC on the same connection, one JSON line each ("id" is echoed 
     {"status": true, "id": 12}                             ->  {"status_ack": {...}, "id": 12}          control.py
     {"permit": {"control": true, "faults": true}, "id": 13} -> {"permit_ack": {...}, "id": 13}          control.py
     {"loops": {"fans": true, "temperature": true}, "max_s": 1800, "id": 14} -> {"loops_ack": {...}}     control.py
+    {"video": true, "id": 15}                              ->  {"video_ack": true, "camera": true, "id": 15}  frame_stream.py
+With video on, the client also gets {"frame": {"n", "t_s", "t_epoch", "w", "h", "jpeg": "<base64>"}} lines while the
+camera feed runs: only the newest frame waits for a slow client, never in front of the rows.
 Anything not allowed is answered with {"refused": "reason", "id": n}.
 
 Nothing here can slow the FrED down: publish() only puts the line in a queue per client; a client that reads too slowly
@@ -54,6 +57,9 @@ class TwinLink:
         self.sent = 0
         self.control = None        # control.TwinControl, set by runtime.py
         self.faults = None         # faults.PhysicalFaults, idem
+        self.video = set()         # sockets of the clients that asked for video
+        self.frame_slot = {}       # socket -> newest frame line not sent yet
+        self.camera = None         # frame_stream.FrameStream, set by runtime.py
 
     def _hello(self):
         meta = {}
@@ -84,6 +90,19 @@ class TwinLink:
                 except Exception:
                     pass
         self.sent += 1
+
+    def wants_video(self):
+        return bool(self.video)
+
+    def publish_frame(self, frame):
+        """From frame_stream.py: the newest frame replaces the one a client has not received yet. Never blocks."""
+        try:
+            line = (json.dumps({"frame": frame}) + "\n").encode("utf-8")
+        except Exception:
+            return
+        with self.lock:
+            for conn in self.video:
+                self.frame_slot[conn] = line
 
     def _reply(self, q, msg):
         line = json.dumps(msg) + "\n"
@@ -124,6 +143,15 @@ class TwinLink:
                     if self.faults is not None:
                         self.faults.ping()
                     continue
+                if "video" in msg:
+                    with self.lock:
+                        if msg["video"]:
+                            self.video.add(conn)
+                        else:
+                            self.video.discard(conn)
+                            self.frame_slot.pop(conn, None)
+                    self._reply(q, {"video_ack": bool(msg["video"]), "camera": self.camera is not None, "id": req_id})
+                    continue
                 if "fault" in msg:
                     if self.faults is None:
                         self._reply(q, {"refused": "fault injection is not available on this FrED", "id": req_id})
@@ -158,15 +186,21 @@ class TwinLink:
             conn.sendall(self._hello().encode("utf-8"))
             while self.running:
                 try:
-                    line = q.get(timeout=1.0)
+                    line = q.get(timeout=0.05)
+                    conn.sendall(line.encode("utf-8"))
                 except queue.Empty:
-                    continue
-                conn.sendall(line.encode("utf-8"))
+                    pass
+                with self.lock:
+                    frame = self.frame_slot.pop(conn, None)
+                if frame is not None:
+                    conn.sendall(frame)
         except Exception:
             pass
         finally:
             with self.lock:
                 self.clients = [(c, qq) for c, qq in self.clients if c is not conn]
+                self.video.discard(conn)
+                self.frame_slot.pop(conn, None)
             try:
                 conn.close()
             except Exception:

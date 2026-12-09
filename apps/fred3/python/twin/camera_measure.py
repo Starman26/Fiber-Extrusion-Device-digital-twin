@@ -44,6 +44,7 @@ ACTIVE = False      # set by enable(); CameraProcessor.process_frame calls proce
 LAST = {"t_epoch": None, "diameter_mm": "", "diameter_px": "", "mm_per_px": "", "n": 0, "measure": {}}
 _lock = threading.Lock()
 _state = {"cal": None, "frames": None, "method": "width", "coefficient": 0.0105966}
+stream = None    # frame_stream.FrameStream: video for the twin, set by runtime.py
 
 
 def _r(v, n):
@@ -202,6 +203,8 @@ def process_frame(self):
         LAST.update({"t_epoch": t, "diameter_mm": _r(diameter, 4), "diameter_px": d_px, "mm_per_px": mm_px,
                      "n": LAST["n"] + 1, "measure": measure, "width_mm": _r(width_mm, 4)})
     self.last_measure = dict(measure, diameter_px=d_px, diameter_coefficient_mm_per_px=mm_px)
+    if stream is not None:
+        stream.offer(t, full)
     logger = _state["frames"]
     if logger is not None:
         logger.offer(t, t, full, binary, None, diameter, _FrameInfo(self.last_measure))
