@@ -38,18 +38,41 @@ def fred_devices(conn):
     return [d for d in conn.get("devices") or [] if str(d.get("type") or d.get("handler") or "").lower() == "fred3"]
 
 
+BUILTIN = {"dev", "basic-bridge"}
+
+
 def profile(name):
-    name = name or connections.get_default_profile()
-    return name, (connections.get_connection(name) if name else None)
+    """The given profile; else the default one; else the only profile with a fred3 device; else the only own one."""
+    if name:
+        return name, connections.get_connection(name)
+    conns = connections.load_connections()
+    default = connections.get_default_profile()
+    if default and default in conns:
+        return default, conns[default]
+    with_fred = [n for n, c in conns.items() if fred_devices(c or {})]
+    own = [n for n in conns if n not in BUILTIN]
+    for pick in (with_fred, own):
+        if len(pick) == 1:
+            return pick[0], conns[pick[0]]
+    return None, None
+
+
+def no_profile(name):
+    names = ", ".join(sorted(connections.load_connections())) or "none"
+    if name:
+        return "!no bridge profile %r (profiles: %s)" % (name, names)
+    return ("!cannot tell which bridge profile is this FrED's (profiles: %s): set FRED_ORION_PROFILE=<name> in "
+            "~/.config/fred3-twin/fred.env, or run orion once to create one" % names)
 
 
 def ensure(new, name=""):
     if not VALID.match(new):
         print("!%r is not a valid id: 3-64 letters, digits, - _ . (starting with a letter or digit)" % new)
         return 2
+    asked = name
     name, conn = profile(name)
     if conn is None:
-        print("!no bridge profile %s: run orion once to log in and create it" % (repr(name) if name else "saved"))
+        print(no_profile(asked))
         return 1
     found = fred_devices(conn)
     if len(found) > 1:
@@ -75,9 +98,10 @@ def ensure(new, name=""):
 
 
 def show(name=""):
+    asked = name
     name, conn = profile(name)
     if conn is None:
-        print("!no bridge profile %s" % (repr(name) if name else "saved"))
+        print(no_profile(asked))
         return 1
     found = fred_devices(conn)
     if not found:

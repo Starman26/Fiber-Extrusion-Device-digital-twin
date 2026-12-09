@@ -50,7 +50,7 @@ id_tool() {
     "$(bridge_py "$ORION")" "$HERE/tools/fred_orion_id.py" "$@"
 }
 
-# The id this Pi registers with: set on the profile, then shown; empty when it could not be set
+# "profile<TAB>id" this Pi registers with, after setting it on that profile; empty when it could not be set
 orion_id() {
     want=${FRED_ORION_ID:-}
     if [ -z "$want" ]; then
@@ -58,9 +58,10 @@ orion_id() {
         want=$(printf '%s' "$got" | cut -f2)
     fi
     out=$(id_tool ensure "$want" "${FRED_ORION_PROFILE:-}") || { echo "ORION id not set: ${out#!}" >&2; return 0; }
+    profile=$(printf '%s' "$out" | cut -f2)
     change=$(printf '%s' "$out" | cut -f4)
-    [ "$change" = unchanged ] || echo "ORION: fred3 device of profile '$(printf '%s' "$out" | cut -f2)' $change" >&2
-    echo "$want"
+    [ "$change" = unchanged ] || echo "ORION: fred3 device of profile '$profile' $change" >&2
+    printf '%s\t%s\n' "$profile" "$want"
 }
 
 # What ORION answered for that id, from the bridge log (lines written after offset $2)
@@ -112,8 +113,12 @@ case "$CMD" in
         elif [ -z "$ORION" ]; then echo "orion-bridge is not installed: without ORION"
         else
             mkdir -p "$(dirname "$LOG")"
-            ID=$(orion_id)
-            [ -z "$ID" ] || echo "ORION id of this FrED: $ID"
+            GOT=$(orion_id)
+            ID=$(printf '%s' "$GOT" | cut -f2)
+            if [ -n "$ID" ]; then
+                FRED_ORION_PROFILE=$(printf '%s' "$GOT" | cut -f1)
+                echo "ORION id of this FrED: $ID (bridge profile: $FRED_ORION_PROFILE)"
+            fi
             OFFSET=0
             if [ -f "$LOG" ]; then OFFSET=$(wc -c < "$LOG"); fi
             # shellcheck disable=SC2046
@@ -137,9 +142,9 @@ case "$CMD" in
     id)
         ORION=$(orion_cmd)
         [ -n "$ORION" ] || { echo "orion-bridge is not installed" >&2; exit 1; }
-        ID=$(orion_id)
-        [ -n "$ID" ] || exit 1
-        echo "ORION id of this FrED: $ID (profile: ${FRED_ORION_PROFILE:-default})"
+        GOT=$(orion_id)
+        [ -n "$GOT" ] || exit 1
+        echo "ORION id of this FrED: $(printf '%s' "$GOT" | cut -f2) (bridge profile: $(printf '%s' "$GOT" | cut -f1))"
         ;;
     update) exec sh "$HERE/tools/update_pi.sh" "$@" ;;
     -h|--help|help) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//' ;;
