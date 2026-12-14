@@ -40,6 +40,11 @@ export default function Spectator({ code }) {
   useEffect(() => () => feed?.close(), [feed])
 
   const problem = found ? PROBLEM[found.state] : ''
+  // Leaves the session and goes back to the page without a code (the hosted viewer page asks for one there)
+  const exit = () => {
+    feed?.close()
+    window.location.search = ''
+  }
   const join = (event) => {
     event.preventDefault()
     const who = name.trim().slice(0, 40)
@@ -55,10 +60,16 @@ export default function Spectator({ code }) {
           <form className="playback-empty watch-join" onSubmit={join}>
             <h1 className="playback-welcome">Digital Twin Modeler</h1>
             <p>You are joining session <strong className="watch-code">{code}</strong> as a viewer. You will see the run live; only the host can change it.</p>
-            {problem ? <p className="refresh-error">{problem}</p> : (
+            {problem ? (
+              <>
+                <p className="refresh-error">{problem}</p>
+                <button type="button" className="playback-pill" onClick={exit}>Use another code</button>
+              </>
+            ) : (
               <div className="watch-join-row">
                 <input className="field-input" value={name} maxLength={40} autoFocus placeholder="Your name" aria-label="Your name" onChange={(e) => setName(e.target.value)} />
                 <button type="submit" className="playback-pill active" disabled={!found || !name.trim()}>{found ? 'Join' : 'Looking for the session…'}</button>
+                <button type="button" className="playback-pill" onClick={exit}>Use another code</button>
               </div>
             )}
           </form>
@@ -92,6 +103,7 @@ export default function Spectator({ code }) {
               <span>{name.trim()} · view only</span>
               <span className="watch-sep">·</span>
               <span>{status.viewers} watching</span>
+              <button type="button" className="code-toggle watch-exit" title="Leave this session, to join another one with its code" onClick={exit}>Exit</button>
             </span>
           </div>
           <div className="twin-pane-row">

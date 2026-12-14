@@ -5995,3 +5995,4 @@ body.wf-resizing { cursor: ns-resize; user-select: none; }
 .quiz-group .twin-version-sub { margin: 4px 0 2px; }
 .quiz-group .pick-item { white-space: normal; }
 .failure-answers .failure-text .gui-label { white-space: normal; }
+.watch-exit { margin-left: 6px; }
