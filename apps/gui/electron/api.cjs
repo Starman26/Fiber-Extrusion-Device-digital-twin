@@ -610,6 +610,149 @@ async function dispatchAgents(route, req, res, root, python) {
   return false
 }
 
+// Fault clips (twin/video.py, written by the shadow into outputs/failures/<run>/fault_<id>_<kind>/): their index, their
+// frames for the clip player of the Webcam view, and the folder opened in the file manager. Only folders under
+// outputs/ that hold a fault.json are served.
+const CLIP_COLUMNS = ['t_s', 'fault', 'diameter_mm', 'fiber_diameter_mm_twin', 'fiber_diameter_mm_sync', 'ig_mm_latest',
+  'temperature_filtered_C', 'temperature_filtered_C_twin', 'spooler_rpm', 'spooler_rpm_twin', 'fan_duty_pct']
+
+const clipFolder = (root, folder) => {
+  if (!folder) return null
+  const outputs = path.resolve(root, 'outputs')
+  const target = path.resolve(String(folder))
+  const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p)
+  if (!fold(target).startsWith(fold(outputs + path.sep)) || !fs.existsSync(path.join(target, 'fault.json'))) return null
+  return target
+}
+
+const parseCsv = (text) => {
+  const rows = []
+  let row = [], field = '', quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++ } else if (c === '"') quoted = false
+      else field += c
+    } else if (c === '"') quoted = true
+    else if (c === ',') { row.push(field); field = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      row.push(field); field = ''
+      if (row.length > 1 || row[0] !== '') rows.push(row)
+      row = []
+    } else field += c
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row) }
+  const [head = [], ...body] = rows
+  return body.map((cells) => Object.fromEntries(head.map((name, k) => [name, cells[k] ?? ''])))
+}
+
+const clipFrames = (dir) => {
+  const index = path.join(dir, 'frames.csv')
+  if (!fs.existsSync(index)) return []
+  return parseCsv(fs.readFileSync(index, 'utf8')).map((r) => ({ t: Number(r.t_s), file: r.file })).filter((f) => Number.isFinite(f.t) && f.file)
+}
+
+const clipIndex = (dir) => {
+  const read = (name) => { try { return JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) } catch { return null } }
+  let rows = []
+  if (fs.existsSync(path.join(dir, 'rows.csv'))) {
+    rows = parseCsv(fs.readFileSync(path.join(dir, 'rows.csv'), 'utf8')).map((r) => {
+      const out = {}
+      for (const name of CLIP_COLUMNS) if (name in r && r[name] !== '') out[name] = name === 'fault' ? r[name] : Number(r[name])
+      return out
+    }).filter((r) => Number.isFinite(r.t_s))
+  }
+  return { ok: true, folder: dir, fault: read('fault.json'), failure: read('failure.json'), rows,
+    cams: { microscope: clipFrames(dir), webcam: clipFrames(path.join(dir, 'webcam')) } }
+}
+
+// One file per clip for the database (src/clipUpload.js): 4 bytes big-endian header length, the header JSON (fault.json,
+// failure.json, report.md, rows.csv and per camera [{n, t, offset, length}] into the data), then the JPEGs back to back.
+// video.mp4 stays local: the frames are the video and play in the clip player.
+const clipBundle = (dir) => {
+  const read = (name) => (fs.existsSync(path.join(dir, name)) ? fs.readFileSync(path.join(dir, name), 'utf8') : null)
+  const parts = []
+  let offset = 0
+  const cams = {}
+  for (const [cam, sub] of [['microscope', ''], ['webcam', 'webcam']]) {
+    const index = path.join(dir, sub, 'frames.csv')
+    if (!fs.existsSync(index)) continue
+    cams[cam] = []
+    for (const r of parseCsv(fs.readFileSync(index, 'utf8'))) {
+      const file = path.join(dir, sub, ...String(r.file).split('/'))
+      if (!/^frames\/\d+\.jpg$/.test(r.file) || !fs.existsSync(file)) continue
+      const jpeg = fs.readFileSync(file)
+      cams[cam].push({ n: Number(r.n), t: Number(r.t_s), t_epoch: Number(r.t_epoch), w: Number(r.w), h: Number(r.h), offset, length: jpeg.length })
+      parts.push(jpeg)
+      offset += jpeg.length
+    }
+  }
+  const header = Buffer.from(JSON.stringify({
+    format: 'fred-clip', version: 1, fault: JSON.parse(read('fault.json') || 'null'), failure: JSON.parse(read('failure.json') || 'null'),
+    report_md: read('report.md'), rows_csv: read('rows.csv'), cams,
+  }), 'utf8')
+  const size = Buffer.alloc(4)
+  size.writeUInt32BE(header.length)
+  return Buffer.concat([size, header, ...parts])
+}
+
+const clipFoldersOf = (root, runFileName) => {
+  const base = path.basename(String(runFileName || '')).replace(/\.csv$/, '')
+  if (!/^shadow_\d{8}_\d{6}(_\d+)?$/.test(base)) return []
+  const dir = path.join(root, 'outputs', 'failures', base)
+  if (!fs.existsSync(dir)) return []
+  return fs.readdirSync(dir).filter((name) => fs.existsSync(path.join(dir, name, 'fault.json'))).sort().map((name) => path.join(dir, name))
+}
+
+const openFolder = (dir) => {
+  const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [dir]] : process.platform === 'darwin' ? ['open', [dir]] : ['xdg-open', [dir]]
+  spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+}
+
+function dispatchClips(route, url, req, res, root) {
+  const send = (status, body) => { res.statusCode = status; res.end(JSON.stringify(body)) }
+  if (route === '/api/clips/index') {
+    const dir = clipFolder(root, url.searchParams.get('folder'))
+    if (!dir) { send(404, { ok: false, error: 'not a fault clip folder' }); return true }
+    send(200, clipIndex(dir))
+    return true
+  }
+  if (route === '/api/clips/of-run') {
+    const folders = clipFoldersOf(root, url.searchParams.get('file'))
+    send(200, { ok: true, clips: folders.map((dir) => ({ folder: dir, name: path.basename(dir) })) })
+    return true
+  }
+  if (route === '/api/clips/bundle') {
+    const dir = clipFolder(root, url.searchParams.get('folder'))
+    if (!dir) { send(404, { ok: false, error: 'not a fault clip folder' }); return true }
+    res.setHeader('Content-Type', 'application/octet-stream')
+    res.end(clipBundle(dir))
+    return true
+  }
+  if (route === '/api/clips/frame') {
+    const dir = clipFolder(root, url.searchParams.get('folder'))
+    const file = String(url.searchParams.get('file') || '')
+    const cam = url.searchParams.get('cam') === 'webcam' ? 'webcam' : ''
+    const target = dir && /^frames\/\d+\.jpg$/.test(file) ? path.join(dir, cam, ...file.split('/')) : null
+    if (!target || !fs.existsSync(target)) { send(404, { ok: false, error: 'no such frame' }); return true }
+    res.setHeader('Content-Type', 'image/jpeg')
+    res.setHeader('Cache-Control', 'max-age=3600')
+    res.end(fs.readFileSync(target))
+    return true
+  }
+  if (route === '/api/clips/open' && req.method === 'POST') {
+    readJson(req).then((body) => {
+      const dir = clipFolder(root, body.folder)
+      if (!dir) { send(404, { ok: false, error: 'not a fault clip folder' }); return }
+      openFolder(dir)
+      send(200, { ok: true })
+    }).catch((error) => fail(res, error))
+    return true
+  }
+  return false
+}
+
 function handleApi(req, res, options) {
   let url
   try {
@@ -632,6 +775,7 @@ async function dispatch(url, req, res, options) {
   if ((route.startsWith('/api/orion/') || route.startsWith('/api/ai/')) && (await dispatchAi(route, req, res, root))) return
   if (route.startsWith('/api/workflows') && (await dispatchWorkflows(route, req, res, root, python))) return
   if (route.startsWith('/api/agents') && (await dispatchAgents(route, req, res, root, python))) return
+  if (route.startsWith('/api/clips/') && dispatchClips(route, url, req, res, root)) return
 
   // Variable map of the twin (Modelation view), built from the current code on every request
   // Model version (twin/versions.json); registers a new one if the twin code changed
@@ -817,6 +961,18 @@ async function dispatch(url, req, res, options) {
     })
     child.stdin.write(body.trim() + '\n')
     res.end(JSON.stringify({ ok: true, id, file }))
+    return
+  }
+
+  // FrED runs still in outputs/ (not saved nor discarded, e.g. the app closed mid-run), newest first, not being written
+  if (route === '/api/live/unsaved') {
+    const dir = path.join(root, 'outputs')
+    const writing = new Set([...live.values()].filter((run) => !run.done).map((run) => run.file))
+    const runs = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((name) => runFile(root, name) && !writing.has(name)).map((name) => {
+      const stat = fs.statSync(path.join(dir, name))
+      return { file: name, bytes: stat.size, modified: stat.mtime.toISOString(), clips: clipFoldersOf(root, name).length }
+    }).sort((a, b) => b.modified.localeCompare(a.modified))
+    res.end(JSON.stringify({ ok: true, runs }))
     return
   }
 

@@ -4,6 +4,7 @@
      "agent": {"provider": "anthropic", "model": "claude-sonnet-5-5"},
      "steps": [
        {"type": "connect", "host": "127.0.0.1", "port": 5555, "permit": {"control": true, "faults": true}},
+       (or {"type": "connect", "via": "mcp", "device": "fred3-lab-1", ...}: through your ORION account)
        {"type": "set", "values": {"target_temperature_C": 100, "motor_setpoint_rpm": 40}},
        {"type": "loops", "on": ["fans", "temperature", "spooler"], "max_s": 900},
        {"type": "wait", "seconds": 25},
@@ -13,7 +14,11 @@
        {"type": "inject", "fault": "feed_slip", "after_s": 20, "jitter_s": 10, "duration_s": 90, "twin": true, "physical": true},
        {"type": "trigger", "after_fault_s": 30, "anomaly": {"column": "innovation_mm", "threshold": 0.03, "hold_s": 5}, "timeout_s": 180},
        {"type": "agent", "message": "Something failed. Identify the fault and propose a fix.", "info": ["telemetry_window", "twin_residuals", "fault_catalog", "machine_info", "inputs"], "window_s": 60},
-       {"type": "act", "mode": "propose", "allowed": ["motor_setpoint_rpm", "extrusion_motor_rpm"]},
+       (or with "agents": [{"provider": "openai", "model": "...", "info": [...], "window_s": 30, "message": "...", "label": "..."}, ...]:
+        "agent": the id of an agent skeleton (apps/scripts/agent_skeleton.py), its architecture with this model;
+        up to 30, asked at once on the same rows, at most "per_provider" calls at a time to one provider (default 5);
+        what one leaves out comes from the workflow's agent and the step)
+       {"type": "act", "mode": "propose", "allowed": ["motor_setpoint_rpm", "extrusion_motor_rpm"]},   ("agent": n, 1 = first: the one whose action counts)
        {"type": "evaluate"},
        {"type": "disconnect", "stop_machine": true}]}
 
@@ -23,6 +28,7 @@ load(path) reads and validates a file. apps/scripts/workflow_run.py plays one.
     python apps/scripts/workflow.py validate < {"definition": {...}}   -> {"ok", "errors": [...]}
 """
 import json
+import re
 import sys
 
 STEP_TYPES = ("connect", "set", "loops", "wait", "phase", "inject", "trigger", "agent", "act", "evaluate", "disconnect")
@@ -31,6 +37,10 @@ LOOPS = ("fans", "temperature", "spooler", "extruder")
 PHASES = ("waiting", "extrusion_ok", "fiber_broke", "insufficient_material", "other")
 SETPOINTS = ("target_temperature_C", "extrusion_motor_rpm", "motor_setpoint_rpm", "fan_duty_pct", "target_diameter_mm")
 ACT_MODES = ("propose", "apply", "none")
+MAX_AGENTS = 30           # agents of one agent step, asked in parallel
+PER_PROVIDER = 5          # calls at a time to one provider; the rest wait their turn (rate limits)
+AGENT_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")   # agent skeleton ids, agent_skeleton.ID
+VIAS = ("ip", "mcp")   # connect: straight to the Pi, or through ORION (twin/saiph.py)
 PROVIDERS = ("anthropic", "openai", "google", "xai", "deepseek", "qwen", "mistral", "moonshot", "local", "fake")
 
 DEFAULT_MESSAGE = ("Something went wrong on the fiber extrusion device during the last minute. Identify which fault it is "
@@ -69,6 +79,11 @@ def validate(definition) -> list:
         errors.append("steps: an agent step needs a trigger step before it")
     if "evaluate" in types and "agent" not in types[:types.index("evaluate")]:
         errors.append("steps: evaluate needs an agent step before it")
+    if "act" in types and "agent" in types:
+        agents = steps[types.index("agent")].get("agents") or [{}]
+        n = steps[types.index("act")].get("agent", 1)
+        if isinstance(agents, list) and not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= len(agents)):
+            errors.append("steps[%d].agent: which agent acts, 1..%d" % (types.index("act"), len(agents)))
     for i, step in enumerate(steps):
         where = "steps[%d]" % i
         if not isinstance(step, dict):
@@ -82,10 +97,45 @@ def validate(definition) -> list:
     return errors
 
 
+def _validate_agent(agent) -> list:
+    """One entry of an agent step's "agents"; a missing provider means the workflow's agent."""
+    if not isinstance(agent, dict):
+        return ["must be an object {agent, provider, model, info, window_s, message, label}"]
+    e = []
+    if "agent" in agent and not (isinstance(agent["agent"], str) and AGENT_ID.match(agent["agent"])):
+        e.append("agent: the id of an agent skeleton (apps/scripts/agent_skeleton.py)")
+    elif "agent" in agent:
+        import agent_skeleton   # imports this module
+        if agent_skeleton.find(agent["agent"])[0] is None:
+            e.append("agent: no agent %s in the Agents tab (agents/ of the project or examples/agents)" % agent["agent"])
+    if "provider" in agent:
+        if agent["provider"] not in PROVIDERS:
+            e.append("provider: one of %s" % ", ".join(PROVIDERS))
+        elif agent["provider"] != "fake" and not str(agent.get("model", "")).strip():
+            e.append("model: the model id is required")
+    info = agent.get("info", [])
+    if not isinstance(info, list) or any(x not in INFO_BLOCKS for x in info):
+        e.append("info: list of %s" % ", ".join(INFO_BLOCKS))
+    if "window_s" in agent and not _num(agent["window_s"], 5, 3600):
+        e.append("window_s: 5..3600")
+    for key in ("message", "label"):
+        if key in agent and not isinstance(agent[key], str):
+            e.append("%s: text" % key)
+    if "max_tokens" in agent and not _num(agent["max_tokens"], 100, 8000):
+        e.append("max_tokens: 100..8000")
+    return e
+
+
 def _validate_step(kind, step) -> list:
     e = []
     if kind == "connect":
-        if not str(step.get("host", "")).strip():
+        via = step.get("via", "ip")
+        if via not in VIAS:
+            e.append("via: one of %s" % ", ".join(VIAS))
+        elif via == "mcp":
+            if not str(step.get("device", "")).strip():
+                e.append("device: the FrED of your ORION account (e.g. fred3-lab-1)")
+        elif not str(step.get("host", "")).strip():
             e.append("host: IP of the FrED (127.0.0.1 for the fake one)")
         if "port" in step and not _num(step["port"], 1, 65535):
             e.append("port: 1..65535")
@@ -162,6 +212,15 @@ def _validate_step(kind, step) -> list:
             e.append("window_s: 5..3600")
         if "message" in step and not isinstance(step["message"], str):
             e.append("message: text")
+        agents = step.get("agents")
+        if agents is not None:
+            if "per_provider" in step and not (isinstance(step["per_provider"], int) and _num(step["per_provider"], 1, MAX_AGENTS)):
+                e.append("per_provider: calls at a time to one provider, 1..%d" % MAX_AGENTS)
+            if not isinstance(agents, list) or not 1 <= len(agents) <= MAX_AGENTS:
+                e.append("agents: a list of 1..%d agents" % MAX_AGENTS)
+            else:
+                for n, agent in enumerate(agents):
+                    e.extend("agents[%d].%s" % (n, x) for x in _validate_agent(agent))
     elif kind == "act":
         if step.get("mode", "propose") not in ACT_MODES:
             e.append("mode: one of %s" % ", ".join(ACT_MODES))

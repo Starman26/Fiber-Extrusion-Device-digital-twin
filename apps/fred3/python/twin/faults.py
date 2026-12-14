@@ -12,7 +12,19 @@ commands it sends (hooks.COMMAND_FILTERS), the STATUS it receives (hooks.STATUS_
     fan_degraded      fan x0.3              fan duty x0.3
     camera_bias       camera +0.05 mm       our width measurement
     camera_dropout    60 % frames dropped   our width measurement
-nozzle_clog and belt_slip exist only in the twin.
+    encoder_fault     counts x0.8           fault library F2, same effect as encoder_missed (the twin also adds read glitches)
+    heater_power_loss heater power x0.3     fault library F4: as heater_degraded with x0.3. In closed loop the gains are
+                                            scaled, not the heater: the firmware limits the PID output after the gains,
+                                            so the loop can still reach full duty and recover the temperature (verify)
+    supply_sag        bus at 65 %           fault library F3: spool power x0.65 and heater power x0.42 (both as heater_degraded
+                                            and bearing_wear do it: gains in closed loop)
+    feeder_slip       feed x0.5             fault library F7
+    camera_degraded   no new reading        fault library F8: every frame dropped, the last reading is held
+    camera_shift      camera +0.08 mm       fault library F9
+    fan_failure       fan off               fault library F10
+F1 spool_friction and F6 feed_surging need the firmware fault layer (not written): no effect here.
+nozzle_clog and belt_slip exist only in the twin. The fault library (twin/faults/catalog.py) marks heater_degraded, bearing_wear,
+encoder_missed, fan_degraded, feed_slip, camera_dropout and camera_bias as retired; they stay here so the ORION plugin and old runs keep working.
 
 Equivalence (firmware PID u = Kp e + Ki I - Kd dy/dt): scaling the three gains by s gives s*u before the output clamp,
 so heater_degraded and bearing_wear are exact while the PID is not saturated (heater max 15/255, spool 255/255);
@@ -55,6 +67,13 @@ EFFECTS = {
     "fan_degraded": {"fan_scale": 0.3},
     "camera_bias": {"camera_bias": 0.05},
     "camera_dropout": {"camera_dropout": 0.6},
+    "encoder_fault": {"encoder_scale": 0.8},
+    "supply_sag": {"spool_pwm_scale": 0.65, "heater_scale": 0.42},
+    "heater_power_loss": {"heater_scale": 0.3},
+    "feeder_slip": {"feed_scale": 0.5},
+    "camera_degraded": {"camera_dropout": 1.0},
+    "camera_shift": {"camera_bias": 0.08},
+    "fan_failure": {"fan_scale": 0.0},
 }
 
 _current = {"kind": "", "effect": {}}
@@ -115,8 +134,8 @@ def status_filter(st):
         st["heat_duty"] = _u8(st["heat_duty"] / heat)
     if spool != 1.0:
         st["motor_duty"] = _u8(st["motor_duty"] / spool)
-    if fan != 1.0:
-        st["fan_duty"] = _u8(st["fan_duty"] / fan)
+    if fan != 1.0 and fan > 0:
+        st["fan_duty"] = _u8(st["fan_duty"] / fan)   # fan off (fan_failure): the applied 0 is logged
     return st
 
 

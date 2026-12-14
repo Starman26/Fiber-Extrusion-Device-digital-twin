@@ -92,8 +92,9 @@ function StampField({ label, value, onCommit }) {
   )
 }
 
-export default function RangeCutter({ min, max, start, end, head, onChange, actions = null, open = true, onToggle = null, fieldsSlot = null, hideFields = false }) {
+export default function RangeCutter({ min, max, start, end, head, onChange, actions = null, open = true, onToggle = null, fieldsSlot = null, hideFields = false, empty = false }) {
   // Start/End fields: in the cutter, in another element (fieldsSlot), or not at all (hideFields)
+  // empty: no data yet, so a bare track with no span, ticks, marker or duration
   const trackRef = useRef(null)
   const drag = useRef(null)
   const span = Math.max(max - min, MIN_SPAN)
@@ -170,20 +171,24 @@ export default function RangeCutter({ min, max, start, end, head, onChange, acti
           <div
             className="cutter-track"
             ref={trackRef}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onDoubleClick={() => onChange({ start: min, end: max, head: Math.min(Math.max(head, min), max) })}
+            onPointerDown={empty ? undefined : onPointerDown}
+            onPointerMove={empty ? undefined : onPointerMove}
+            onPointerUp={empty ? undefined : onPointerUp}
+            onPointerCancel={empty ? undefined : onPointerUp}
+            onDoubleClick={empty ? undefined : () => onChange({ start: min, end: max, head: Math.min(Math.max(head, min), max) })}
             aria-label="Select the period and the instant"
           >
-            <div className="cutter-sel" style={{ left: `${left}%`, width: `${width}%` }} />
-            <div className="cutter-handle" style={{ left: `${left}%` }} />
-            <div className="cutter-handle" style={{ left: `${left + width}%` }} />
-            <div className="cutter-head" style={{ left: `${headLeft}%` }} />
+            {!empty && (
+              <>
+                <div className="cutter-sel" style={{ left: `${left}%`, width: `${width}%` }} />
+                <div className="cutter-handle" style={{ left: `${left}%` }} />
+                <div className="cutter-handle" style={{ left: `${left + width}%` }} />
+                <div className="cutter-head" style={{ left: `${headLeft}%` }} />
+              </>
+            )}
           </div>
           <div className="cutter-ticks" aria-hidden="true">
-            {ticks.map((t) => (
+            {!empty && ticks.map((t) => (
               <span key={t} style={{ left: `${((t - min) / span) * 100}%` }}>{formatStamp(t).slice(0, 8)}</span>
             ))}
           </div>
@@ -206,10 +211,12 @@ export default function RangeCutter({ min, max, start, end, head, onChange, acti
         {open && !hideFields && !fieldsSlot && stampFields}
         {!hideFields && fieldsSlot && createPortal(<span className="cutter-fields-inline">{stampFields}</span>, fieldsSlot)}
         {actions}
-        <div className="cutter-duration">
-          <span>Duration</span>
-          <strong>{formatStamp(end - start)}</strong>
-        </div>
+        {!empty && (
+          <div className="cutter-duration">
+            <span>Duration</span>
+            <strong>{formatStamp(end - start)}</strong>
+          </div>
+        )}
       </div>
     </div>
   )

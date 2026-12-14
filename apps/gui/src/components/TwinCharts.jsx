@@ -39,8 +39,19 @@ function lowerBound(arr, x) {
 // app: the one bundled with it is used until Python answers and when it fails; reloadCharts() after the file is edited.
 const chartStore = { specs: defaultCharts, error: '', machine: null, listeners: new Set() }
 
+export const chartSpecs = () => chartStore.specs
+
+// A viewer of a shared session has no Python to ask: it draws the host's dashboards (sent with the run), else the built-in ones
+export function fixCharts(specs) {
+  chartStore.fixed = true
+  if (specs && Object.keys(defaultCharts).every((name) => !specProblem(specs[name]))) chartStore.specs = specs
+  chartStore.error = ''
+  chartStore.listeners.forEach((listener) => listener())
+}
+
 export async function reloadCharts(machine = chartStore.machine || 'mit') {
   chartStore.machine = machine
+  if (chartStore.fixed) return
   try {
     const response = await fetch(`/api/twin/charts?machine=${encodeURIComponent(machine)}`)
     const body = await response.json()
@@ -310,12 +321,8 @@ export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot
   return (
     <div className="playback-scroll" data-board="twin">
       {notice && <p className="refresh-error">{notice}</p>}
-      {view === 'failure' && (
-        <p className="chart-hint">
-          {shadowed
-            ? 'FrED minus its digital twin. Near 0, the machine does what the twin predicts.'
-            : 'This run minus the same run without failures. 0 until a failure changes something.'}
-        </p>
+      {view === 'failure' && shadowed && (
+        <p className="chart-hint">FrED minus its digital twin. Near 0, the machine does what the twin predicts.</p>
       )}
       {(spec?.sections || []).map((section, i) => (
         <ChartSection key={section.title} section={section} shown={shown} view={view} empty={empty} plot={tempPlot}

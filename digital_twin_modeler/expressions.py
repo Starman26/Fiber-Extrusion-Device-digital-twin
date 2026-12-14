@@ -25,6 +25,8 @@ FUNCTIONS = {
     "Ln": math.log,
     "Log": lambda a, b=10.0: math.log(a, b),
     "Abs": abs,
+    "Sin": math.sin,
+    "Cos": math.cos,
     "Min": min,
     "Max": max,
     "Clamp": _clamp,
@@ -80,7 +82,8 @@ def symbols(node) -> set:
     return set()
 
 
-PY_FUNCTIONS = {"sqrt": "Sqrt", "exp": "Exp", "log": "Ln", "ln": "Ln", "abs": "Abs", "min": "Min", "max": "Max", "clip": "Clamp"}
+PY_FUNCTIONS = {"sqrt": "Sqrt", "exp": "Exp", "log": "Ln", "ln": "Ln", "abs": "Abs", "min": "Min", "max": "Max", "clip": "Clamp",
+                "sin": "Sin", "cos": "Cos"}
 PY_CONSTANTS = {"pi": "Pi", "e": "ExponentialE"}
 BINARY = {ast.Add: "Add", ast.Sub: "Subtract", ast.Mult: "Multiply", ast.Div: "Divide", ast.Pow: "Power"}
 
@@ -116,7 +119,8 @@ def _convert(node):
     raise ExpressionError(f"unsupported syntax: {ast.dump(node)[:60]}")
 
 
-_PY_NAMES = {"Sqrt": "sqrt", "Exp": "exp", "Ln": "log", "Abs": "abs", "Min": "min", "Max": "max", "Clamp": "clip"}
+_PY_NAMES = {"Sqrt": "sqrt", "Exp": "exp", "Ln": "log", "Abs": "abs", "Min": "min", "Max": "max", "Clamp": "clip",
+             "Sin": "sin", "Cos": "cos"}
 
 
 def to_python(node, min_prec: int = 0) -> str:

@@ -1,0 +1,16 @@
+{
+  "name": "Twin tools",
+  "description": "Residuals in the message and tools that read the twin next to the machine.",
+  "system": "Compare what the machine measured with what the digital twin predicts before naming a fault.",
+  "info": [
+    "twin_residuals",
+    "fault_catalog",
+    "machine_info",
+    "inputs"
+  ],
+  "window_s": 60,
+  "tools": {
+    "dt": true
+  },
+  "max_steps": 6
+}

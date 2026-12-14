@@ -97,6 +97,98 @@ def test_the_agent_context_hides_the_truth_and_shows_the_residual_change(tmp_pat
     assert run.verdict["correct"] is True and run.verdict["said"] == "feed_slip"
 
 
+def test_several_agents_answer_at_once_on_the_same_rows(monkeypatch, tmp_path):
+    definition, _ = workflow.load(EXAMPLE)
+    agent_step = next(s for s in definition["steps"] if s["type"] == "agent")
+    agent_step["agents"] = [{}, {"provider": "openai", "model": "m1", "label": "short", "window_s": 20, "info": ["twin_residuals"]},
+                           {"provider": "anthropic", "model": "m2"}]
+    act = next(s for s in definition["steps"] if s["type"] == "act")
+    act["agent"] = 2
+    assert workflow.validate(definition) == []
+    act["agent"] = 4
+    assert any("which agent acts, 1..3" in e for e in workflow.validate(definition))
+    act["agent"] = 2
+    agent_step["agents"].append({"provider": "openai"})
+    assert any("agents[3].model" in e for e in workflow.validate(definition))
+    agent_step["agents"].pop()
+
+    import time
+    seen = []
+
+    def complete(provider, model, system, user, max_tokens=800):
+        seen.append((provider, model, user))
+        time.sleep(0.3)
+        if provider == "anthropic":
+            raise llm.LLMError("HTTP 401")
+        said = "feed_slip" if provider == "fake" else "nozzle_clog"
+        return json.dumps({"fault": said, "confidence": 0.6, "action": {"text": "x", "set": {"motor_setpoint_rpm": 30}}}), {}
+    monkeypatch.setattr(llm, "complete", complete)
+    run = workflow_run.Run(definition, str(tmp_path), emit=lambda obj: None)
+    run.shadow = StubShadow()
+    run.trigger = {"reason": "anomaly", "t": 119.9, "latency_s": 59.9}
+    run.faults_list = [{"id": "feed_slip", "label": "Feed slip"}]
+    started = time.time()
+    run.do_agent(9, agent_step)
+    assert time.time() - started < 0.8          # in parallel, not 3 x 0.3 s
+    assert [a["label"] for a in run.agents] == ["1 · fake", "short", "3 · anthropic m2"]
+    assert run.agents[2]["error"] and run.agents[1]["answer"]["fault"] == "nozzle_clog"
+    short = next(user for provider, _, user in seen if provider == "openai")
+    assert "last 20 s" in short and "Telemetry" not in short
+    assert run.agent["label"] == "short"        # act.agent = 2
+    run.do_act(10, act)
+    assert run.action["agent"] == "short" and run.agents[0]["proposed"] == {"motor_setpoint_rpm": 30}
+    run.injected = [{"kind": "feed_slip", "id": 1, "start_t": 60.0, "end_t": 150.0}]
+    run.shadow.faults = []
+    run.shadow.lock = __import__("threading").Lock()
+    run.do_evaluate(11, {"type": "evaluate"})
+    assert run.verdict["correct"] is False and run.verdict["said"] == "nozzle_clog"
+    assert [a["correct"] for a in run.verdict["agents"]] == [True, False, None]
+    assert run.verdict["correct_agents"] == 1
+
+
+def test_thirty_agents_wait_their_turn_per_provider_and_retry_a_rate_limit(monkeypatch, tmp_path):
+    import threading
+    import time
+    definition, _ = workflow.load(EXAMPLE)
+    agent_step = next(s for s in definition["steps"] if s["type"] == "agent")
+    agent_step["agents"] = [{"provider": "openai", "model": "m%d" % n} for n in range(28)] + [{"provider": "fake"}] * 2
+    agent_step["per_provider"] = 4
+    assert workflow.validate(definition) == []
+    agent_step["agents"].append({"provider": "fake"})
+    assert any("1..30 agents" in e for e in workflow.validate(definition))
+    agent_step["agents"].pop()
+
+    lock, busy, peak, failed = threading.Lock(), {"openai": 0, "fake": 0}, {"openai": 0, "fake": 0}, set()
+
+    def complete(provider, model, system, user, max_tokens=800):
+        with lock:
+            busy[provider] += 1
+            peak[provider] = max(peak[provider], busy[provider])
+        time.sleep(0.05)
+        with lock:
+            busy[provider] -= 1
+            if model == "m3" and model not in failed:
+                failed.add(model)
+                raise llm.LLMError("HTTP 429 from api.openai.com: rate limit", status=429)
+            if model == "m5":
+                raise llm.LLMError("HTTP 401 from api.openai.com: bad key", status=401)
+        return json.dumps({"fault": "feed_slip"}), {}
+    monkeypatch.setattr(llm, "complete", complete)
+    monkeypatch.setattr(workflow_run, "RETRY_WAITS_S", (0.05, 0.05))
+    events = []
+    run = workflow_run.Run(definition, str(tmp_path), emit=events.append)
+    run.shadow = StubShadow()
+    run.trigger = {"reason": "anomaly", "t": 119.9, "latency_s": 59.9}
+    run.faults_list = [{"id": "feed_slip", "label": "Feed slip"}]
+    run.do_agent(9, agent_step)
+    assert peak["openai"] == 4 and peak["fake"] == 2          # each provider has its own 4 slots
+    by_model = {a["model"]: a for a in run.agents}
+    assert by_model["m3"]["error"] is None and by_model["m3"]["tries"] == 2   # 429: tried again
+    assert by_model["m5"]["error"] and by_model["m5"]["tries"] == 1          # 401: not retried
+    assert sum(1 for a in run.agents if not a["error"]) == 29
+    assert any(e.get("status") == "agent_retry" and e.get("agent") == by_model["m3"]["label"] for e in events)
+
+
 def test_the_validate_command_answers_the_app():
     import subprocess
     script = os.path.join(ROOT, "apps", "scripts", "workflow.py")

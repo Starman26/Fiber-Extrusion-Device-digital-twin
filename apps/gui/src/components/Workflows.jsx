@@ -20,7 +20,6 @@ const BOTTOM_KEY = 'workflow-bottom-height'
 
 export default function Workflows({ providers }) {
   const [list, setList] = useState(null)
-  const [folder, setFolder] = useState('')
   const [open, setOpen] = useState(null)         // {source, file} of the loaded workflow (null: unsaved new one)
   const [definition, setDefinition] = useState(null)
   const [dirty, setDirty] = useState(false)
@@ -53,7 +52,7 @@ export default function Workflows({ providers }) {
   const resetBottom = () => { setBottomH(null); try { localStorage.removeItem(BOTTOM_KEY) } catch { /* private mode */ } }
   const source = useRef(null)
 
-  const refresh = useCallback(() => listWorkflows().then((data) => { setList(data.workflows || []); setFolder(data.folder || '') }).catch(() => setList([])), [])
+  const refresh = useCallback(() => listWorkflows().then((data) => setList(data.workflows || [])).catch(() => setList([])), [])
 
   useEffect(() => { refresh() }, [refresh])
 
@@ -190,7 +189,6 @@ export default function Workflows({ providers }) {
             </div>
           )
         })}
-        {folder && <p className="ai-note">Saved as JSON in <code>{folder}</code>.</p>}
 
         {run && <RunPanel run={run} running={running} />}
 
@@ -246,7 +244,8 @@ export default function Workflows({ providers }) {
         <div className="wf-bottom-grip" role="separator" aria-orientation="horizontal" aria-label="Resize the bottom bar"
           title="Drag to resize, double click for the default size" onPointerDown={dragBottom} onDoubleClick={resetBottom} />
         {selected !== null && definition.steps[selected] && (
-          <WorkflowStepEditor step={definition.steps[selected]} index={selected} onChange={(step) => editStep(selected, step)} />
+          <WorkflowStepEditor step={definition.steps[selected]} index={selected} onChange={(step) => editStep(selected, step)}
+            providers={loadedProviders} steps={definition.steps} />
         )}
         {selected === null && (
           <div className="wf-editor">
@@ -276,10 +275,32 @@ function RunPanel({ run, running }) {
           {run.saved?.cloud && <> · saved to {run.saved.cloud}</>}
         </p>
       )}
+      {run.verdict?.agents?.length > 1 && <AgentVerdicts verdict={run.verdict} />}
       <ol className="wf-log">
         {run.events.map((e, i) => <li key={i} className={e.bad ? 'bad' : ''}><span className="wf-log-t">{e.t != null ? `${e.t.toFixed(0)} s` : ''}</span>{e.text}</li>)}
       </ol>
     </section>
+  )
+}
+
+// Each agent's diagnosis when the agent step asked several
+function AgentVerdicts({ verdict }) {
+  return (
+    <table className="wf-agent-table">
+      <caption>{verdict.correct_agents} of {verdict.agents.length} agents named <code>{verdict.truth}</code></caption>
+      <thead><tr><th>Agent</th><th>Said</th><th>Result</th><th>Tools</th><th>Time</th></tr></thead>
+      <tbody>
+        {verdict.agents.map((a) => (
+          <tr key={a.agent}>
+            <td>{a.agent}{a.agent === verdict.agent ? ' (acts)' : ''}</td>
+            <td>{a.error ? '—' : <code>{a.said || 'nothing'}</code>}</td>
+            <td className={a.error ? 'warn' : a.correct ? 'ok' : 'bad'}>{a.error ? `error: ${a.error}` : a.correct ? 'correct' : 'wrong'}</td>
+            <td>{a.calls ? `${a.calls} call${a.calls === 1 ? '' : 's'}` : '—'}</td>
+            <td>{a.seconds} s{a.waited_s > 0 ? ` (+${a.waited_s} s waiting${a.tries > 1 ? `, ${a.tries} tries` : ''})` : ''}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 
@@ -301,6 +322,7 @@ export function PastRuns() {
           <span className="ai-check-detail">
             {formatWhen(row.started_at)} · {row.agent?.provider}{row.agent?.model ? ` ${row.agent.model}` : ''}
             {row.verdict && ` · injected ${row.verdict.truth}, said ${row.verdict.said || 'nothing'}`}
+            {row.verdict?.agents?.length > 1 && ` · ${row.verdict.correct_agents} of ${row.verdict.agents.length} agents correct`}
             {row.trigger?.latency_s != null && ` · trigger ${row.trigger.latency_s} s after the fault`}
             {!row.ok && row.error && ` · ${row.error}`}
           </span>

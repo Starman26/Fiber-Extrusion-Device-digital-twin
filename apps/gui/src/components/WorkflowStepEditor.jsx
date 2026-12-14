@@ -1,8 +1,10 @@
 import { ACT_MODES, COLUMNS, INFO_BLOCKS, LOOPS, PHASES, SETPOINTS, STEP_TYPES } from '../workflows.js'
+import { useEffect, useState } from 'react'
+import { useAgentSkeletons } from '../agents.js'
 import { useFaults } from '../faults.js'
 
 // Fields of the selected step. Each change replaces the whole step through onChange(step).
-export default function WorkflowStepEditor({ step, index, onChange }) {
+export default function WorkflowStepEditor({ step, index, onChange, providers = [], steps = [] }) {
   const meta = STEP_TYPES[step.type]
   const set = (patch) => onChange({ ...step, ...patch })
   return (
@@ -19,8 +21,8 @@ export default function WorkflowStepEditor({ step, index, onChange }) {
       {step.type === 'phase' && <PhaseFields step={step} set={set} />}
       {step.type === 'inject' && <InjectFields step={step} set={set} />}
       {step.type === 'trigger' && <TriggerFields step={step} set={set} onChange={onChange} />}
-      {step.type === 'agent' && <AgentFields step={step} set={set} />}
-      {step.type === 'act' && <ActFields step={step} set={set} />}
+      {step.type === 'agent' && <AgentFields step={step} set={set} providers={providers} />}
+      {step.type === 'act' && <ActFields step={step} set={set} agentStep={steps.find((s) => s.type === 'agent')} />}
       {step.type === 'evaluate' && <p className="wf-hint">Nothing to configure: correct means the fault the agent named is the injected one.</p>}
       {step.type === 'disconnect' && <Check label="Stop the machine's loops at the end (also after an error)" value={step.stop_machine !== false} onChange={(v) => set({ stop_machine: v })} />}
     </div>
@@ -75,14 +77,48 @@ function ColumnInput({ value, onChange }) {
 
 const without = (obj, key) => { const next = { ...obj }; delete next[key]; return next }
 
+// The fred3 devices of the ORION account, for connect over MCP
+function useOrionDevices(on) {
+  const [state, setState] = useState({ list: null, error: '' })
+  useEffect(() => {
+    if (!on) return undefined
+    let live = true
+    fetch('/api/orion/devices').then((r) => r.json()).then((body) => {
+      if (!live) return
+      if (body.ok) setState({ list: body.devices, error: '' })
+      else setState({ list: null, error: /orion login|session/i.test(body.error || '') ? 'Not signed in to ORION: use Sign in for MCP.' : body.error })
+    }).catch((e) => { if (live) setState({ list: null, error: e.message || String(e) }) })
+    return () => { live = false }
+  }, [on])
+  return state
+}
+
 function ConnectFields({ step, set }) {
   const permit = step.permit || {}
+  const overMcp = step.via === 'mcp'
+  const devices = useOrionDevices(overMcp)
+  const options = (devices.list || []).map((d) => [d.id, `${d.id}${d.connected ? '' : ' (offline)'}`])
+  if (step.device && !options.some(([id]) => id === step.device)) options.unshift([step.device, step.device])
   return (
     <>
       <div className="wf-row">
-        <Field label="Host" hint="IP of the FrED's Raspberry Pi, 127.0.0.1 for the fake one"><input className="ai-input" value={step.host || ''} spellCheck={false} onChange={(e) => set({ host: e.target.value })} /></Field>
-        <Field label="Port"><Num value={step.port ?? 5555} min={1} max={65535} onChange={(v) => set({ port: v })} /></Field>
+        <Field label="Through">
+          <Select value={overMcp ? 'mcp' : 'ip'} options={[['ip', 'IP (same network as the Pi)'], ['mcp', 'MCP (your ORION account)']]}
+            onChange={(v) => set({ via: v === 'mcp' ? 'mcp' : undefined })} />
+        </Field>
       </div>
+      {overMcp ? (
+        <div className="wf-row">
+          <Field label="Device" hint={devices.error || (devices.list ? 'the FrED to follow and control' : 'loading…')}>
+            <Select value={step.device || ''} options={options} placeholder="Pick the FrED" onChange={(v) => set({ device: v || undefined })} />
+          </Field>
+        </div>
+      ) : (
+        <div className="wf-row">
+          <Field label="Host" hint="IP of the FrED's Raspberry Pi, 127.0.0.1 for the fake one"><input className="ai-input" value={step.host || ''} spellCheck={false} onChange={(e) => set({ host: e.target.value })} /></Field>
+          <Field label="Port"><Num value={step.port ?? 5555} min={1} max={65535} onChange={(v) => set({ port: v })} /></Field>
+        </div>
+      )}
       <Check label="Ask permission to control the machine" value={permit.control !== false} onChange={(v) => set({ permit: { ...permit, control: v } })} />
       <Check label="Ask permission to inject faults" value={permit.faults !== false} onChange={(v) => set({ permit: { ...permit, faults: v } })} />
     </>
@@ -204,8 +240,75 @@ function TriggerFields({ step, set, onChange }) {
   )
 }
 
-function AgentFields({ step, set }) {
+const MAX_AGENTS = 30 // apps/scripts/workflow.py MAX_AGENTS
+const PER_PROVIDER = 5 // apps/scripts/workflow.py PER_PROVIDER
+
+// One agent of the step: what it leaves empty comes from the workflow's agent (provider, model) and the step (the rest)
+function AgentCard({ agent, n, step, providers, skeletons, onChange, onRemove }) {
+  const set = (patch) => {
+    const next = { ...agent, ...patch }
+    for (const key of Object.keys(next)) if (next[key] === undefined || next[key] === '') delete next[key]
+    onChange(next)
+  }
+  const provider = providers.find((p) => p.id === agent.provider)
+  const options = [['', "workflow's agent"], ...providers.map((p) => [p.id, p.label])]
+  if (agent.provider && !provider) options.push([agent.provider, `${agent.provider} (no key saved)`])
+  const skeleton = skeletons.find((s) => s.id === agent.agent)
+  const architectures = [['', 'none: the fields below'], ...skeletons.map((s) => [s.id, `${s.name} (${s.id})`])]
+  if (agent.agent && !skeleton) architectures.push([agent.agent, `${agent.agent} (not found)`])
+  const ownInfo = Array.isArray(agent.info)
+  const info = ownInfo ? agent.info : (step.info || INFO_BLOCKS.map(([id]) => id))
+  return (
+    <div className="wf-agent">
+      <div className="wf-agent-head">
+        <span className="wf-agent-n">{n}</span>
+        <input className="ai-input wf-agent-label" value={agent.label || ''} placeholder="label (optional)" spellCheck={false} onChange={(e) => set({ label: e.target.value })} />
+        <button type="button" className="ai-btn" onClick={onRemove} title="Remove this agent">Remove</button>
+      </div>
+      <Field label="Architecture" hint="an agent of the Agents tab">
+        <Select value={agent.agent || ''} options={architectures} onChange={(v) => set(v ? { agent: v, info: undefined, window_s: undefined, message: undefined } : { agent: undefined })} />
+      </Field>
+      <div className="wf-row">
+        <Field label="Provider"><Select value={agent.provider || ''} options={options} onChange={(v) => set({ provider: v || undefined, model: v && v !== 'fake' ? agent.model : undefined })} /></Field>
+        {agent.provider && agent.provider !== 'fake' && (
+          <Field label="Model">
+            {provider?.model_ids?.length
+              ? <Select value={agent.model || ''} placeholder="model" options={provider.model_ids} onChange={(v) => set({ model: v })} />
+              : <input className="ai-input" value={agent.model || ''} placeholder="model id" spellCheck={false} onChange={(e) => set({ model: e.target.value })} />}
+          </Field>
+        )}
+      </div>
+      {agent.agent && (
+        <p className="wf-hint wf-skeleton-note">
+          {skeleton ? `Its information, window, message, knowledge and tools come from ${skeleton.name}${skeleton.description ? `: ${skeleton.description}` : ''}` : 'No agent with this id in the Agents tab: the run will refuse it.'}
+        </p>
+      )}
+      {!agent.agent && (
+        <>
+          <Field label="Window" hint="empty: the step's"><Num value={agent.window_s} placeholder={String(step.window_s ?? 60)} min={5} max={3600} unit="s" onChange={(v) => set({ window_s: v })} /></Field>
+          <Check label="Its own information" value={ownInfo} onChange={(v) => set({ info: v ? [...info] : undefined })} />
+          {ownInfo && (
+            <div className="wf-list wf-indent">
+              {INFO_BLOCKS.map(([id, label]) => (
+                <Check key={id} label={label} value={info.includes(id)} onChange={(v) => set({ info: v ? INFO_BLOCKS.map(([x]) => x).filter((x) => x === id || info.includes(x)) : info.filter((x) => x !== id) })} />
+              ))}
+            </div>
+          )}
+          <Field label="Message" hint="empty: the step's">
+            <textarea className="ai-input ai-textarea" rows={2} value={agent.message || ''} placeholder={step.message || ''} onChange={(e) => set({ message: e.target.value })} />
+          </Field>
+        </>
+      )}
+    </div>
+  )
+}
+
+function AgentFields({ step, set, providers }) {
+  const skeletons = useAgentSkeletons()?.agents || []
   const info = step.info || []
+  const agents = Array.isArray(step.agents) ? step.agents : null
+  const setAgents = (list) => set({ agents: list && list.length > 1 ? list : list?.[0] && Object.keys(list[0]).length ? list : undefined })
+  const add = () => setAgents([...(agents || [{}]), { provider: 'fake' }])
   return (
     <>
       <Field label="Message" hint="what the trigger tells the agent">
@@ -219,14 +322,44 @@ function AgentFields({ step, set }) {
       </div>
       <Field label="Window" hint="seconds of telemetry before the trigger"><Num value={step.window_s ?? 60} min={5} max={3600} unit="s" onChange={(v) => set({ window_s: v })} /></Field>
       <p className="wf-hint">Never in the context: the injected fault, the fault and label columns, the IG columns.</p>
+      <div className="wf-agents">
+        <div className="wf-agents-head">
+          <span className="wf-label">Agents <span className="wf-hint">· asked at once, on the same rows (the trigger's)</span></span>
+          <button type="button" className="ai-btn" disabled={(agents?.length || 1) >= MAX_AGENTS} onClick={add}>Add agent</button>
+        </div>
+        {!agents && <p className="wf-hint">One agent: the workflow's (top bar). Add agents to compare architectures (Agents tab) and models in the same run.</p>}
+        {agents && (
+          <div className="wf-row">
+            <Field label="Calls at once per provider" hint={`the rest wait their turn; a rate-limited call is tried again · ${agents.length} of ${MAX_AGENTS} agents`}>
+              <Num value={step.per_provider} placeholder={String(PER_PROVIDER)} min={1} max={MAX_AGENTS} onChange={(v) => set({ per_provider: v === undefined ? undefined : Math.max(1, Math.min(MAX_AGENTS, Math.round(v))) })} />
+            </Field>
+          </div>
+        )}
+        {agents && (
+          <div className="wf-agent-list">
+            {agents.map((agent, n) => (
+              <AgentCard key={n} agent={agent || {}} n={n + 1} step={step} providers={providers} skeletons={skeletons}
+                onChange={(next) => setAgents(agents.map((a, k) => (k === n ? next : a)))}
+                onRemove={() => setAgents(agents.filter((_, k) => k !== n))} />
+            ))}
+          </div>
+        )}
+      </div>
     </>
   )
 }
 
-function ActFields({ step, set }) {
+function ActFields({ step, set, agentStep }) {
   const allowed = step.allowed || []
+  const agents = Array.isArray(agentStep?.agents) ? agentStep.agents : []
   return (
     <>
+      {agents.length > 1 && (
+        <Field label="Agent that acts" hint="the others' proposals are only recorded">
+          <Select value={String(step.agent ?? 1)} options={agents.map((a, n) => [String(n + 1), `${n + 1} · ${a.label || (a.provider ? `${a.provider}${a.model ? ` ${a.model}` : ''}` : "workflow's agent")}`])}
+            onChange={(v) => set({ agent: Number(v) === 1 ? undefined : Number(v) })} />
+        </Field>
+      )}
       <Field label="Mode"><Select value={step.mode || 'propose'} onChange={(v) => set({ mode: v })} options={[['propose', 'record the proposal only'], ['apply', 'apply the allowed setpoints'], ['none', 'ignore the action']]} /></Field>
       <span className="wf-label">Setpoints the agent may change</span>
       <div className="wf-list">

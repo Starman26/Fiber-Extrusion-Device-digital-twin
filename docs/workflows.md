@@ -75,7 +75,7 @@ Steps, in the order they usually go:
 | `phase` | `phase`, `note` | marks `extrusion_ok`, `fiber_broke`, ... in both recordings |
 | `inject` | `fault`, `after_s`, `jitter_s`, `duration_s`, `twin`, `physical` | queues the fault; it starts `after_s ± jitter_s` later and ends by itself |
 | `trigger` | `after_fault_s`, `anomaly {column, threshold, hold_s}`, `timeout_s` | waits for whichever comes first: seconds after the fault really started, a residual above a threshold, or the timeout |
-| `agent` | `message`, `info`, `window_s` | one completion; `info` picks the blocks: `telemetry_window`, `twin_residuals`, `fault_catalog`, `machine_info`, `inputs` |
+| `agent` | `message`, `info`, `window_s`, `agents`, `per_provider` | `info` picks the blocks: `telemetry_window`, `twin_residuals`, `fault_catalog`, `machine_info`, `inputs`; `agents` (up to 30) are asked at once on the same rows, each `{agent, provider, model, label, ...}` |
 | `act` | `mode` (`propose`, `apply`, `none`), `allowed` | `apply` sends the setpoints the agent put in `action.set`, only the allowed ones |
 | `evaluate` | | `correct` = the fault the agent named is the injected one; detection latency from the trigger |
 | `disconnect` | `stop_machine` | stops what the workflow started on the FrED (also after an error) |
@@ -86,5 +86,26 @@ app (`anthropic`, `openai`, `google`, `xai`, `deepseek`, `qwen`, `mistral`, `moo
 answers a fixed JSON so a workflow can be rehearsed without a model (`TWIN_FAKE_FAULT` picks what it claims). The
 model is asked for one JSON object: `{"fault", "confidence", "evidence", "action": {"text", "set"}}`.
 
-What is not there yet: batch runs over several faults, models and repetitions, branches (a step that depends on the
-agent's answer), and the agent acting through MCP tools instead of one completion.
+### Agent skeletons
+
+An agent of a workflow can name a skeleton (`"agent": "twin_tools"`): an architecture without its model, kept as
+`agents/<id>.json` in the project (then `examples/agents/`) and edited in AI → Agents. The workflow only adds the
+provider and the model, so one step can run the five example architectures with several LLMs each. The schema is
+`apps/scripts/agent_skeleton.py`:
+
+| key | what it sets |
+| --- | --- |
+| `name`, `description` | how the Agents tab and the run show it |
+| `system` | role and method, put before the fixed answer format |
+| `message`, `info`, `window_s` | what the trigger tells it and the blocks of its first message (empty: the step's) |
+| `rag` `{folder, k, mode}` | text files of a folder (`.md`, `.txt`, `.json`, `.csv`; names starting with `_` skipped) searched with BM25 (`apps/scripts/rag.py`); `context` puts the best `k` chunks in the first message, `tool` gives it `search_knowledge` |
+| `tools` `{physical, dt, image}` | `physical`: `machine_columns`, `machine_rows`; `dt`: `twin_residuals`, `twin_rows`; `image` waits for camera frames in the runs |
+| `max_steps` | model turns with tools before it must answer (1..20) |
+
+With tools the agent runs in a LangChain loop (`apps/scripts/agent_loop.py`, `bind_tools` as in ORION's llm factory,
+with the keys saved in this app). Every tool reads the rows frozen at the trigger and never the `fault*`, label,
+phase or IG columns. `run.json` keeps each agent's prompt, tool calls and answer; the verdict lists its architecture
+and how many calls it made. `knowledge/fred/` is the example agents' knowledge folder, empty until you fill it.
+
+What is not there yet: batch runs over several faults and repetitions, branches (a step that depends on the
+agent's answer), and image tools.

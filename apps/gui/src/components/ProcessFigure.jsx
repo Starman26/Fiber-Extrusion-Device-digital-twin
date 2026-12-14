@@ -43,6 +43,7 @@ export default function ProcessFigure({ data, idx }) {
     <div className="figure">
       <div className="figure-stage">
         <div className="figure-shadow" />
+        <span className={`figure-led ${state.led}`} title={state.status} aria-label={`Status light: ${state.status}`} role="img" />
         <canvas ref={canvasRef} aria-label={`Process figure: ${state.status}`} role="img" />
         <canvas ref={linesRef} aria-hidden="true" />
         {REGIONS.map(([key, label, unit, digits]) => (

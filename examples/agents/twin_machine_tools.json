@@ -1,0 +1,14 @@
+{
+  "name": "Twin and machine tools",
+  "description": "Only the fault list in the message; the agent reads the machine and the twin itself.",
+  "info": [
+    "fault_catalog",
+    "machine_info"
+  ],
+  "window_s": 60,
+  "tools": {
+    "physical": true,
+    "dt": true
+  },
+  "max_steps": 8
+}

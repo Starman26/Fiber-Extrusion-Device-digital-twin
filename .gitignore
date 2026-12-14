@@ -7,6 +7,7 @@ __pycache__/
 # Node / GUI build
 node_modules/
 dist/
+dist-viewer/
 apps/gui/build/
 apps/gui/release/
 *.exe

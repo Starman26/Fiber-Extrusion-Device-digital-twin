@@ -22,7 +22,7 @@ export const STEP_TYPES = {
     label: 'Connect', group: 'machine',
     hint: 'Start the shadow twin on the FrED and ask for permission to control it and inject faults.',
     make: () => ({ type: 'connect', host: '127.0.0.1', port: 5555, permit: { control: true, faults: true } }),
-    summary: (s) => `${s.host || '?'}:${s.port ?? 5555}${s.permit?.faults ? ' · faults' : ''}`,
+    summary: (s) => `${s.via === 'mcp' ? `${s.device || '?'} · MCP` : `${s.host || '?'}:${s.port ?? 5555}`}${s.permit?.faults ? ' · faults' : ''}`,
   },
   set: {
     label: 'Set inputs', group: 'machine',
@@ -70,16 +70,16 @@ export const STEP_TYPES = {
   },
   agent: {
     label: 'Ask the agent', group: 'agent',
-    hint: 'One message to the model with the information blocks you pick.',
+    hint: 'One message to the model with the information blocks you pick; with several agents, all of them at once on the same rows.',
     make: () => ({ type: 'agent', message: 'Something failed on the FrED in the last minute. Identify which fault it is and propose one corrective action.',
       info: ['telemetry_window', 'twin_residuals', 'fault_catalog', 'machine_info', 'inputs'], window_s: 60 }),
-    summary: (s) => `${(s.info || []).length} info block${(s.info || []).length === 1 ? '' : 's'} · ${s.window_s ?? 60} s window`,
+    summary: (s) => `${s.agents?.length > 1 ? `${s.agents.length} agents · ` : ''}${(s.info || []).length} info block${(s.info || []).length === 1 ? '' : 's'} · ${s.window_s ?? 60} s window`,
   },
   act: {
     label: 'Act', group: 'agent',
     hint: 'What happens with the action the agent proposes: only record it, or apply the allowed setpoints.',
     make: () => ({ type: 'act', mode: 'propose', allowed: ['motor_setpoint_rpm', 'extrusion_motor_rpm'] }),
-    summary: (s) => `${s.mode || 'propose'}${(s.allowed || []).length ? ` · ${(s.allowed || []).length} setpoints` : ''}`,
+    summary: (s) => `${s.mode || 'propose'}${s.agent > 1 ? ` · agent ${s.agent}` : ''}${(s.allowed || []).length ? ` · ${(s.allowed || []).length} setpoints` : ''}`,
   },
   evaluate: {
     label: 'Evaluate', group: 'agent',
@@ -172,9 +172,11 @@ export function describeEvent(msg) {
   if (status === 'phase') return null
   if (status === 'queued') return `Fault ${msg.fault} queued${msg.note ? ` (${msg.note})` : ''}`
   if (status === 'fired') return `Trigger: ${msg.reason}${msg.latency_s != null ? ` · ${msg.latency_s} s after the fault` : ''}`
-  if (status === 'answered') return `Agent says ${msg.fault ?? '?'}${msg.confidence != null ? ` (confidence ${msg.confidence})` : ''} in ${msg.seconds} s`
+  if (status === 'answered') return `${msg.agent ? `Agent ${msg.agent}` : 'Agent'} says ${msg.fault ?? '?'}${msg.confidence != null ? ` (confidence ${msg.confidence})` : ''} in ${msg.seconds} s${msg.calls?.length ? ` after ${msg.calls.length} tool call${msg.calls.length === 1 ? '' : 's'} (${[...new Set(msg.calls)].join(', ')})` : ''}`
+  if (status === 'agent_error') return `Error from agent ${msg.agent}: ${msg.text}`
+  if (status === 'agent_retry') return `Agent ${msg.agent} busy or rate-limited, trying again in ${msg.wait_s} s`
   if (status === 'propose' || status === 'apply' || status === 'none') return `Action ${status}${Object.keys(msg.applied || {}).length ? `: applied ${JSON.stringify(msg.applied)}` : Object.keys(msg.proposed || {}).length ? `: proposed ${JSON.stringify(msg.proposed)}` : ''}`
-  if (status === 'verdict') return `Verdict: ${msg.correct ? 'correct' : 'wrong'} (${msg.said || 'nothing'} vs ${msg.truth})`
+  if (status === 'verdict') return `Verdict: ${msg.correct ? 'correct' : 'wrong'} (${msg.said || 'nothing'} vs ${msg.truth})${msg.agents?.length > 1 ? ` · ${msg.correct_agents} of ${msg.agents.length} agents correct` : ''}`
   if (status === 'stop_machine') return msg.reply?.refused ? `Machine stop refused: ${msg.reply.refused}` : 'Machine stopped'
   return `${status}`
 }

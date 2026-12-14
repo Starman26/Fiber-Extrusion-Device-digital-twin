@@ -1,6 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import AsciiWaves from './AsciiWaves.jsx'
-import AsciiRipple from './AsciiRipple.jsx'
 import { cloud, cloudId, downloadExperiment, listExperiments, renameExperiment } from '../experiments.js'
 import { useProjectName } from '../projectName.js'
 
@@ -16,7 +14,26 @@ function formatSpan(seconds) {
   return `${seconds.toFixed(0)} s`
 }
 
-export function ExperimentLibrary({ onOpen }) {
+// Quick actions under the welcome heading
+const QUICK_ACTIONS = [
+  {
+    id: 'twin',
+    label: 'Start Digital Twin',
+    icon: <path d="M5 3.5v9l7-4.5z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />,
+  },
+  {
+    id: 'failure',
+    label: 'Start failure test',
+    icon: <path d="M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />,
+  },
+  {
+    id: 'mcp',
+    label: 'Set the MCP',
+    icon: <path d="M6.5 9.5 9.5 6.5M7 4.5l1.3-1.3a2.5 2.5 0 0 1 3.5 3.5L10.5 8M9 11.5l-1.3 1.3a2.5 2.5 0 0 1-3.5-3.5L5.5 8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />,
+  },
+]
+
+export function ExperimentLibrary({ onOpen, onAction = () => {} }) {
   const [rows, setRows] = useState(null)
   const [query, setQuery] = useState('')
   const [opening, setOpening] = useState('')
@@ -109,84 +126,96 @@ export function ExperimentLibrary({ onOpen }) {
 
   return (
     <div className="playback-library">
-      <AsciiWaves />
-      <AsciiRipple />
-      <h1 className="playback-welcome">Welcome to Digital Twin Modeler <span><i>@{projectName ?? ''}</i></span></h1>
-      <label className="playback-search">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
-          <path d="M10.2 10.2 13 13" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-        </svg>
-        <input
-          value={query}
-          placeholder="Search experiments"
-          aria-label="Search experiments"
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </label>
-      {message && <p className="playback-library-alert" role="alert">{message}</p>}
-      <div className="playback-library-list">
-        {rows === null && <p className="playback-library-status">Loading…</p>}
-        {rows?.length === 0 && <p className="playback-library-status">No experiments yet.</p>}
-        {rows?.length > 0 && shown.length === 0 && <p className="playback-library-status">No matches.</p>}
-        {shown.map((row) => (
-          <div key={row.id} className={`playback-library-row ${editing?.id === row.id ? 'editing' : ''}`}>
-            {editing?.id === row.id ? (
-              <div className="playback-library-item">
-                <input
-                  className="playback-library-rename"
-                  value={editing.value}
-                  aria-label="Experiment name"
-                  autoFocus
-                  onFocus={(event) => event.target.select()}
-                  onChange={(event) => setEditing({ id: row.id, value: event.target.value })}
-                  onBlur={commitRename}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') commitRename()
-                    if (event.key === 'Escape') setEditing(null)
-                  }}
-                />
-                {meta(row)}
-                {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="playback-library-item"
-                disabled={opening === row.id}
-                onClick={() => openRow(row)}
-              >
-                <span className="playback-library-name">{row.name}</span>
-                {opening === row.id ? <span className="playback-library-meta">Opening…</span> : meta(row)}
-                {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+      <div className="playback-library-split">
+        <div className="playback-welcome-col">
+          <h1 className="playback-welcome">Welcome to Digital Twin Modeler <span><i>@{projectName ?? ''}</i></span></h1>
+          <div className="quick-actions">
+            {QUICK_ACTIONS.map((action) => (
+              <button key={action.id} type="button" className="quick-action" onClick={() => onAction(action.id)}>
+                <svg viewBox="0 0 16 16" aria-hidden="true">{action.icon}</svg>
+                {action.label}
               </button>
-            )}
-            <button
-              type="button"
-              className="playback-library-download playback-library-edit"
-              aria-label={`Rename ${row.name}`}
-              title="Rename"
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => setEditing({ id: row.id, value: row.name })}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M10.6 2.9 13.1 5.4 6 12.5 3 13l.5-3z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              className="playback-library-download"
-              aria-label={`Download ${row.filename || row.name} as CSV`}
-              title="Download CSV"
-              disabled={saving === row.id}
-              onClick={() => saveRow(row)}
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M8 2.5v7.2M5 6.9 8 9.9l3-3M3 11.5v1.5h10v-1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+            ))}
           </div>
-        ))}
+        </div>
+        <div className="playback-library-main">
+          <label className="playback-search">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.3" />
+              <path d="M10.2 10.2 13 13" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+            </svg>
+            <input
+              value={query}
+              placeholder="Search database"
+              aria-label="Search database"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          {message && <p className="playback-library-alert" role="alert">{message}</p>}
+          <div className="playback-library-list">
+            {rows === null && <p className="playback-library-status">Loading…</p>}
+            {rows?.length === 0 && <p className="playback-library-status">No experiments yet.</p>}
+            {rows?.length > 0 && shown.length === 0 && <p className="playback-library-status">No matches.</p>}
+            {shown.map((row) => (
+              <div key={row.id} className={`playback-library-row ${editing?.id === row.id ? 'editing' : ''}`}>
+                {editing?.id === row.id ? (
+                  <div className="playback-library-item">
+                    <input
+                      className="playback-library-rename"
+                      value={editing.value}
+                      aria-label="Experiment name"
+                      autoFocus
+                      onFocus={(event) => event.target.select()}
+                      onChange={(event) => setEditing({ id: row.id, value: event.target.value })}
+                      onBlur={commitRename}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') commitRename()
+                        if (event.key === 'Escape') setEditing(null)
+                      }}
+                    />
+                    {meta(row)}
+                    {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="playback-library-item"
+                    disabled={opening === row.id}
+                    onClick={() => openRow(row)}
+                  >
+                    <span className="playback-library-name">{row.name}</span>
+                    {opening === row.id ? <span className="playback-library-meta">Opening…</span> : meta(row)}
+                    {row.notes ? <span className="playback-library-note">{row.notes}</span> : null}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="playback-library-download playback-library-edit"
+                  aria-label={`Rename ${row.name}`}
+                  title="Rename"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setEditing({ id: row.id, value: row.name })}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M10.6 2.9 13.1 5.4 6 12.5 3 13l.5-3z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="playback-library-download"
+                  aria-label={`Download ${row.filename || row.name} as CSV`}
+                  title="Download CSV"
+                  disabled={saving === row.id}
+                  onClick={() => saveRow(row)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M8 2.5v7.2M5 6.9 8 9.9l3-3M3 11.5v1.5h10v-1.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
       <p className="playback-library-db">
         <span title={`Supabase project ${cloudId}`}>

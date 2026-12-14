@@ -15,6 +15,7 @@ import AiView from './AiView.jsx'
 import SettingsView from './SettingsView.jsx'
 import { RunTwinBadge } from './TwinVersion.jsx'
 import OrionSignIn from './OrionSignIn.jsx'
+import ShareButton from './ShareButton.jsx'
 
 const APP_VIEWS = CHART_VIEWS.filter((item) => item.id !== 'failure')
 import DiameterGauge, { hasDiameter } from './DiameterGauge.jsx'
@@ -437,6 +438,7 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
   }
 
   return (
+    <div className="twin-pane-row playback-board-row">
     <div className="playback-board">
       <SessionTitle
         value={title}
@@ -447,7 +449,6 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
         middle={viewBar}
         actions={<CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />}
       />
-      <div className="twin-pane-row">
       <div className="twin-pane-main">
       <div className="playback-body">
         {hasDiameter(session) && (
@@ -538,13 +539,13 @@ function PracticeBoard({ session, stats, title, onRename, stored, saving, onSave
         />
       </footer>
       </div>
-      {/* Charts code: right of everything, from the selector bar down (as in Digital Twin) */}
+    </div>
+      {/* Charts code: right of everything, full height from the top of the board */}
       {chartCodeOpened && (
         <CodeDrawer open={chartCode} storageKey="chart-code-width-app">
           <CodeEditor file="charts_app" columns={Object.keys(session.columns || {})} onFocusChart={setChartFocus} onSaved={() => charts.reload()} onClose={() => setChartCode(false)} />
         </CodeDrawer>
       )}
-      </div>
     </div>
   )
 }
@@ -559,7 +560,10 @@ export default function PlayBack() {
   // Physical Device, Webcam and Compare need data from the FrED: shown only while the twin is connected to it
   const [fredOn, setFredOn] = useState(false)
   const FRED_ONLY = ['real', 'webcam', 'compare']
-  const twinTabs = fredOn ? TWIN_TABS : TWIN_TABS.filter((item) => !FRED_ONLY.includes(item.id))
+  // Tester view: the Digital Twin pane as a viewer of a shared session sees it, on this computer (no Failure, no controls,
+  // no other panes), to hand the screen to someone after queueing the failures
+  const [tester, setTester] = useState(false)
+  const twinTabs = TWIN_TABS.filter((item) => (fredOn || !FRED_ONLY.includes(item.id)) && !(tester && item.id === 'failure'))
   const shownTwinView = twinTabs.some((item) => item.id === twinView) ? twinView : 'twin'
   if (pane === 'modelation' && !mapOpened) setMapOpened(true)
   const [session, setSession] = useState(null)
@@ -649,8 +653,19 @@ export default function PlayBack() {
 
   const stats = session ? sessionStats(session) : null
 
+  // Quick actions on the home screen: open the twin (or its Failure view), or the MCP sign-in
+  const quickAction = (id) => {
+    if (id === 'mcp') {
+      window.dispatchEvent(new Event('orion:signin'))
+      return
+    }
+    setPane('twin')
+    setTwinView(id === 'failure' ? 'failure' : 'twin')
+  }
+
   return (
     <div className="playback">
+      {!tester && (
       <header className="playback-bar">
         <div className="playback-lead">
           <OrionSignIn />
@@ -693,6 +708,7 @@ export default function PlayBack() {
           )}
         </div>
       </header>
+      )}
       <main
         className={`screen playback-stage ${over ? 'dragover' : ''}`}
         onDragEnter={(e) => { e.preventDefault(); setOver(true) }}
@@ -706,7 +722,7 @@ export default function PlayBack() {
       >
         {error && <p className="refresh-error">{error}</p>}
         {pane === 'app' && !session && (
-          cloud ? <ExperimentLibrary onOpen={openCloud} /> : (
+          cloud ? <ExperimentLibrary onOpen={openCloud} onAction={quickAction} /> : (
             <div className="playback-empty">
               {/* No project yet (no cloud data): welcome without the @name */}
               <h1 className="playback-welcome">Welcome to Digital Twin Modeler</h1>
@@ -751,10 +767,14 @@ export default function PlayBack() {
             </span>
             <span className="view-tabbar-range" ref={setTwinRangeSlot} />
             <span className="view-tabbar-actions" ref={setTwinBarSlot} />
+            {!tester && <ShareButton />}
+            <button type="button" className={`code-toggle tester-toggle${tester ? ' on' : ''}`} aria-pressed={tester} title={tester ? 'Back to your own view, with the controls and the failures' : 'Show this pane as a viewer sees it: no controls and no failure names, on this computer'} onClick={() => setTester((value) => !value)}>
+              {tester ? 'Exit tester' : 'Tester'}
+            </button>
           </div>
           <div className="twin-pane-row">
           <div className="twin-pane-main">
-          <PlaybackTwin view={shownTwinView} onView={setTwinView} onFredOn={setFredOn} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
+          <PlaybackTwin tester={tester} view={shownTwinView} onView={setTwinView} onFredOn={setFredOn} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
           </div>
           {/* Charts code drawer lands here: right of the whole twin layout, under the bar */}
           <div className="twin-code-slot" ref={setTwinCodeSlot} />

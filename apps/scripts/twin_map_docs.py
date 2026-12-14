@@ -125,8 +125,17 @@ def block_docs():
                 "feed_speed": s("v", "f", "Linear speed of the rod entering the nozzle", "mm/s"),
                 "p": s("p", "", "Rod advance per stepper revolution", "mm/rev"),
                 "step_loss": s("s", "loss", "Fraction of steps lost (0 = healthy)", "-"),
+                "surge": s("s", "surge", "Feed surging on (fault F6, 0 = steady feed)", "-"),
+                "t_surge": s("t", "s", "Time the surging has been on", "s"),
+                "surge_low": s("k", "low", "Feed factor while starved (first third of each period)", "-"),
+                "surge_high": s("k", "high", "Feed factor for the rest of each period", "-"),
+                "surge_period": s("T", "s", "Surging period", "s"),
+                "starved": s("\\sigma", "", "1 while the feed is starved, 0 otherwise", "-"),
             },
-            "equations": {"feed_speed": ("Revolutions per second times advance per revolution, minus the lost steps.", [])},
+            "equations": {"t_surge": ("Clock of the surging: it runs only while the fault is on.", []),
+                          "starved": ("Square wave: 1 during the first third of every period.", []),
+                          "feed_speed": ("Revolutions per second times advance per revolution, minus the lost steps; "
+                                         "with feed surging on, low for a third of each period and high for the rest.", [])},
         },
         "heater": {
             "summary": "Hot-end as one lumped thermal mass. The heater adds energy; convection, the cold rod entering and "
@@ -145,11 +154,13 @@ def block_docs():
                 "T_amb": s("T", "amb", "Room temperature", "°C"),
                 "u_max": s("u", "max", "Duty that corresponds to full heater power", "%"),
                 "efficiency": s("η", "", "Heater health: 1 = full power", "-"),
+                "stuck_on": s("s", "on", "Heater driver stuck at full duty (fault F11): 0 = healthy, 1 = stuck", "-"),
             },
             "equations": {
                 "T_tau": ("Delayed copy of the temperature, used by all the loss terms.", []),
                 "T": ("Energy balance: rate of change of the temperature = heat in − losses. It is integrated every time step.", [
-                    ("K2 * efficiency * heater_pwm / u_max", "+ Heat delivered by the heater"),
+                    ("K2 * efficiency * (heater_pwm * (1 - stuck_on) + u_max * stuck_on) / u_max",
+                     "+ Heat delivered by the heater (at full duty when the driver is stuck on)"),
                     ("K_conv * (T_tau - T_amb)", "− Convective loss to the room air"),
                     ("K_feed * feed_speed * (T_tau - T_amb)", "− Cooling by the rod that enters cold (K_feed = 0 now: no effect)"),
                     ("K1 * ((T_tau + 273.15)**4 - (T_amb + 273.15)**4)", "− Radiation loss (temperatures in kelvin)"),
@@ -169,10 +180,15 @@ def block_docs():
                 "T_ok": s("T", "ok", "Temperature where the rod flows completely", "°C"),
                 "k_Q": s("k", "Q", "Flow correction factor (provisional, one operating point)", "-"),
                 "clog": s("c", "", "Nozzle clog fraction (0 = clean)", "-"),
+                "x_fed": s("x", "f", "Length of rod fed so far (state)", "mm"),
+                "preform_var": s("a", "pre", "Preform diameter variation, relative amplitude (fault F6, 0 = uniform rod)", "-"),
+                "preform_period": s("λ", "pre", "Length of rod over which the preform diameter repeats", "mm"),
             },
             "equations": {
+                "x_fed": ("The fed rod length grows with the rod speed.", []),
                 "melt_efficiency": ("Linear ramp: 0 below T_melt, 1 above T_ok.", []),
-                "flow_rate": ("Rod cross section × rod speed, scaled by melting, clogging and the correction factor.", []),
+                "flow_rate": ("Rod cross section × rod speed, scaled by melting, clogging and the correction factor. The rod "
+                              "diameter varies along the rod when the preform is uneven.", []),
             },
         },
         "motor": {
@@ -266,9 +282,13 @@ def block_docs():
                 "v_min": s("v", "min", "Pulling speed where drawing starts", "mm/s"),
                 "v_band": s("v", "band", "Speed range of the transition to drawing", "mm/s"),
                 "k_sync": s("k", "sync", "Level correction learned by the observer (1 in the free twin)", "-"),
+                "can_break": s("b", "", "Fiber can break when overheated (fault F11): 0 = no break model", "-"),
+                "T_break": s("T", "break", "Hot-end temperature above which the fiber breaks (assumed)", "°C"),
+                "broken": s("β", "", "Fiber broken (state, latched): 0 = drawing, 1 = broken", "-"),
             },
             "equations": {
-                "drawing": ("Gate that turns the spinline on when the spool pulls.", []),
+                "broken": ("Latches to 1 once the hot-end passes T_break while can_break is 1; back to 0 with can_break.", []),
+                "drawing": ("Gate that turns the spinline on when the spool pulls and the fiber is not broken.", []),
                 "d_mass": ("Volume in = volume out: Q = π/4 · d² · v_t.", []),
                 "d_target": ("Base diameter × draw factor (temperature and fan) × observer correction.", [
                     ("c_T * (hot_end_temperature - T_ref)", "Temperature effect (small, not significant)"),
@@ -412,11 +432,17 @@ def code_docs(machine):
             "pos_prev": s("c", "k−1", "Position at the previous sample", "counts"), "dt": s("Δt", "", "Simulation step", "s"),
             "counts_per_rev": s("N", "enc", "Encoder counts per revolution", "counts/rev"),
             "Ts": s("T", "s", "Sampling time", "s"), "missed_counts": s("m", "", "Fraction of pulses missed", "-"),
+            "glitch_rate": s("g", "", "Fraction of samples read wrong over SPI (fault F2)", "-"),
+            "glitch_gain": s("k", "g", "Factor of a wrong reading, drawn between glitch_gain_min and glitch_gain_max", "-"),
+            "rpm_discard": s("n", "disc", "Readings above it become 0 (MIT GUI: 65 rpm; 0 = no discard)", "rpm"),
+            "keep": s("k", "", "0 when the reading is above rpm_discard (and rpm_discard > 0), else 1", "-"),
             "measured_rpm": s("n", "meas", "Measured speed, the output", "rpm"),
         },
         "equations": [
             ("pos", "pos_prev + rpm / 60 * counts_per_rev * dt * (1 - missed_counts)", "Pulses accumulate while the motor turns."),
             ("measured_rpm", "abs((floor(pos) - floor(pos_prev)) / counts_per_rev / Ts * 60)", "Count difference over one sample."),
+            ("measured_rpm", "measured_rpm * glitch_gain", "With probability glitch_rate, a wrong read (speed spike)."),
+            ("measured_rpm", "measured_rpm * keep", "Readings above the discard limit become 0 (no limit when rpm_discard is 0)."),
         ],
     }
     docs["b_camera"] = {
@@ -430,9 +456,12 @@ def code_docs(machine):
             "measured_diameter": s("d", "meas", "Measured diameter, the output", "mm"),
             "sigma_px": s("σ", "px", "Pixel noise", "pixels"), "noise_mult": s("m", "n", "Noise health multiplier", "-"),
             "fps": s("f", "s", "Camera samples per second", "1/s"), "dropout": s("p", "drop", "Fraction of frames lost", "-"),
+            "take_up_speed": s("v", "t", "Pulling speed from the spool", "mm/s"),
+            "min_speed": s("v", "lost", "Below this pulling speed the camera loses the fiber (fault F9, 0 = never)", "mm/s"),
         },
         "equations": [
-            ("px", "round((fiber_diameter + bias) / mm_per_px + noise)", "Diameter seen as a whole number of pixels."),
+            ("px", "round((fiber_diameter + bias) / mm_per_px + noise)", "Diameter seen as a whole number of pixels. No new "
+             "sample when the frame is dropped or the pulling speed is below min_speed (the last reading is held)."),
             ("px_f", "px_prev + alpha * (median(px) - px_prev)", "Median of the last samples, then low-pass."),
             ("measured_diameter", "px_f * mm_per_px", "Back to millimetres."),
         ],

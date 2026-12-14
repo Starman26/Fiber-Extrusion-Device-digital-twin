@@ -70,7 +70,7 @@ const pyEnv = { ...process.env, PYTHONNOUSERSITE: '1', PYTHONDONTWRITEBYTECODE: 
 function pythonReady() {
   if (!fs.existsSync(pythonExe)) return false
   try {
-    execFileSync(pythonExe, ['-c', 'import numpy, pandas, dateutil'], { stdio: 'ignore', env: pyEnv })
+    execFileSync(pythonExe, ['-c', 'import numpy, pandas, dateutil, langchain_core, langchain_anthropic, langchain_openai, langchain_google_genai'], { stdio: 'ignore', env: pyEnv })
     return true
   } catch {
     return false
@@ -95,7 +95,8 @@ async function ensurePython() {
   const getPip = path.join(pyDir, 'get-pip.py')
   await download(GET_PIP, getPip)
   execFileSync(pythonExe, [getPip, '--no-warn-script-location'], { cwd: pyDir, stdio: 'inherit', env: pyEnv })
-  execFileSync(pythonExe, ['-m', 'pip', 'install', '--ignore-installed', '--no-warn-script-location', 'numpy==2.2.6', 'pandas==2.3.3'], {
+  execFileSync(pythonExe, ['-m', 'pip', 'install', '--ignore-installed', '--no-warn-script-location', 'numpy==2.2.6', 'pandas==2.3.3',
+    'langchain-core==1.6.1', 'langchain-anthropic==1.7.1', 'langchain-openai==1.6.0', 'langchain-google-genai==4.4.0'], {
     cwd: pyDir,
     stdio: 'inherit',
     env: pyEnv

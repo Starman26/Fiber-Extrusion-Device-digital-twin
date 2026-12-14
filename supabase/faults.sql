@@ -3,6 +3,7 @@
 -- twin/faults/catalog.py: "twin" lists [block, health parameter, value] triples the twin applies while the fault is
 -- active; "physical" says the FrED 3.0 GUI can play it too (apps/fred3/python/twin/faults.py EFFECTS); "enabled" false
 -- hides a fault without deleting it. The app and the twin fall back to the code catalog when the table is unreachable.
+-- Then run faults_library.sql: it adds code, injection, signature, operator and mode and loads the fault library F1-F11.
 create table if not exists public.faults (
   id         text primary key,
   "group"    text not null default 'Other',

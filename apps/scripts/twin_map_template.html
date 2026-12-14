@@ -7,7 +7,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 12px "Segoe UI", system-ui, sans-serif; color: #1a1a1a; background: #fff; }
   /* three columns: title and search on the left, the view tabs centred in the bar, app actions on the right */
-  header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: center; padding: 6px 12px; min-height: 35px; box-sizing: border-box; background: #f2f2f4; border-bottom: 1px solid #a8a8af; }
+  header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 14px; align-items: center; padding: 6px 12px; min-height: 35px; box-sizing: border-box; background: #f2f2f4; border-top: 1px solid #a8a8af; border-bottom: 1px solid #a8a8af; }
   header > .side { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; min-width: 0; }
   header > .side.end { justify-content: flex-end; }
   header h1 { margin: 0 8px 0 0; color: #0f0f10; font: 400 16px/1.3 'Raleway', 'Segoe UI', sans-serif; letter-spacing: -0.01em; }
@@ -161,8 +161,33 @@
   #blockDetail dl { margin: 0; display: grid; grid-template-columns: auto 1fr; }
   #blockDetail dt, #blockDetail dd { margin: 0; padding: 2px 10px 2px 0; border-top: 1px solid #e6e9ef; overflow-wrap: anywhere; }
   #blockDetail dd { color: #647089; padding-right: 0; }
-  .tabs { display: flex; }
-  .tabs button.on { background: #4a4a50; border-color: #4a4a50; color: #fff; }
+  /* same look as the app's view tabs (.view-tabs in apps/gui/src/index.css) */
+  .tabs { display: flex; align-items: center; gap: 2px; }
+  .tabs button { padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #3a3a3a; font: inherit; cursor: pointer; }
+  .tabs button:hover { background: #dadade; }
+  .tabs button.on { background: #d2d2d7; color: #1a1a1a; }
+  /* Narrow frames (a side panel or the code editor open): the bar stays one line and shrinks.
+     The title and the search give way first, then the title's second half, the Code editor
+     label and the title go; only a very narrow frame puts the view tabs on a second line. */
+  header h1, .tabs button, header button { white-space: nowrap; }
+  header > .side { flex-wrap: nowrap; }
+  header > .side > * { flex-shrink: 0; }
+  header h1 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  header #find { flex: 0 1 180px; width: 180px; min-width: 90px; }
+  @media (max-width: 1450px) {
+    header h1 span { display: none; }
+  }
+  @media (max-width: 1250px) {
+    #appCode { font-size: 0; gap: 0; }
+  }
+  @media (max-width: 1100px) {
+    header h1 { display: none; }
+  }
+  @media (max-width: 920px) {
+    header { display: flex; flex-wrap: wrap; row-gap: 6px; }
+    header > .side { flex: 1 1 auto; }
+    header > .tabs { order: 3; flex-wrap: wrap; row-gap: 2px; }
+  }
   .link { margin-left: 10px; font-size: 12px; padding: 2px 8px; }
   .card > h3 .tools { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
   .card > h3 .open { text-decoration: underline; color: #45454c; }

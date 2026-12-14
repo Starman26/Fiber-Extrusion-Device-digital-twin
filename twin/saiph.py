@@ -26,6 +26,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from twin.video import split_meta
+
 __all__ = ["saiph_rows", "start_rows", "devices", "device_action", "ApiError", "main"]
 
 
@@ -103,7 +105,8 @@ def start_rows(device, rate_hz=10.0):
 
 
 def saiph_rows(device, rate_hz=10.0, stop=None, warn=None, retry_s=3.0, idle_s=5.0):
-    """Yields ("meta", msg) and ("row", row) for the device, reconnecting until ``stop`` (a threading.Event) is set.
+    """Yields ("meta", msg), ("row", row) and ("frame", (meta, jpeg)) for the device, reconnecting until ``stop`` (a
+    threading.Event) is set. Frames come while the machine's camera runs (fred3 plugin >= 0.5.0, twin/video.py).
 
     ``warn(text)`` gets one line per problem (no session, device not connected, stream closed); default: stderr.
     A stream ends when its time limit runs out, the machine disconnects, or the server is restarted: it is asked
@@ -143,7 +146,10 @@ def saiph_rows(device, rate_hz=10.0, stop=None, warn=None, retry_s=3.0, idle_s=5
                         warn("no rows from %r for %.0f s" % (device, idle_s))
                         continue
                     if isinstance(text, (bytes, bytearray)):
-                        continue                         # a frame on a rows stream: not for us
+                        meta, jpeg = split_meta(bytes(text))   # a camera frame (fred3 plugin >= 0.5.0)
+                        if meta is not None:
+                            yield "frame", (meta, jpeg)
+                        continue
                     try:
                         msg = json.loads(text)
                     except ValueError:

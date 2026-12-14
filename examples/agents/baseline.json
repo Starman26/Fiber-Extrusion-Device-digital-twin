@@ -1,0 +1,12 @@
+{
+  "name": "Baseline",
+  "description": "One message with the data blocks, no tools, no knowledge. The reference arm.",
+  "info": [
+    "telemetry_window",
+    "twin_residuals",
+    "fault_catalog",
+    "machine_info",
+    "inputs"
+  ],
+  "window_s": 60
+}

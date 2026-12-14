@@ -1,0 +1,21 @@
+{
+  "name": "Knowledge and twin",
+  "description": "Twin tools plus the knowledge files of knowledge/fred, searched by the agent.",
+  "system": "Use your knowledge files to tell faults with similar symptoms apart.",
+  "info": [
+    "twin_residuals",
+    "fault_catalog",
+    "machine_info",
+    "inputs"
+  ],
+  "window_s": 60,
+  "rag": {
+    "folder": "knowledge/fred",
+    "k": 4,
+    "mode": "tool"
+  },
+  "tools": {
+    "dt": true
+  },
+  "max_steps": 8
+}

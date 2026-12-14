@@ -1,0 +1,61 @@
+# Publishes the viewer page of shared sessions (apps/gui/viewer.html: the dashboard of a live run, view only, opened
+# with ?s=<session code>) to GitHub Pages. Needs, once, in the repository settings:
+#   Pages → Build and deployment → Source: GitHub Actions
+#   Secrets and variables → Actions → Variables: VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY, the same
+#   values as apps/gui/.env.local (the publishable key is public by design; never put the service_role key here)
+# The page's address then goes in the app: Digital Twin → Share → Viewer page.
+name: Viewer page
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/gui/**", ".github/workflows/viewer-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/gui/package-lock.json
+      - run: npm ci
+        working-directory: apps/gui
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Check the database of the build
+        run: test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" || { echo "::error::Set the repository variables VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY"; exit 1; }
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - run: npx vite build --config vite.viewer.config.js
+        working-directory: apps/gui
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      - run: mv apps/gui/dist-viewer/viewer.html apps/gui/dist-viewer/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/gui/dist-viewer
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

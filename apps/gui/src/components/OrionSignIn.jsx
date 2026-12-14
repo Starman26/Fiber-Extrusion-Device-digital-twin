@@ -15,6 +15,13 @@ export default function OrionSignIn() {
     if (!email && session.email) setEmail(session.email)
   }, [session.email, email])
 
+  // Other parts of the app (the home quick actions) open this through an 'orion:signin' event
+  useEffect(() => {
+    const show = () => { setStep('email'); setMessage(''); setOpen(true) }
+    window.addEventListener('orion:signin', show)
+    return () => window.removeEventListener('orion:signin', show)
+  }, [])
+
   useEffect(() => {
     if (!open) return undefined
     const close = (event) => { if (!boxRef.current?.contains(event.target)) setOpen(false) }

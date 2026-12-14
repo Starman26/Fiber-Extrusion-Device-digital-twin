@@ -1,0 +1,15 @@
+{
+  "name": "Machine only",
+  "description": "No twin: the fault list in the message and tools that read the machine's own rows.",
+  "system": "You only have the machine's measurements; there is no model of the process to compare with.",
+  "info": [
+    "fault_catalog",
+    "machine_info",
+    "inputs"
+  ],
+  "window_s": 60,
+  "tools": {
+    "physical": true
+  },
+  "max_steps": 6
+}

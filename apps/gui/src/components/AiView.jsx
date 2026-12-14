@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { postJson, refreshSession, useOrionSession } from '../orionSession.js'
+import Agents from './Agents.jsx'
 import Workflows, { PastRuns } from './Workflows.jsx'
 
 function formatWhen(value) {
@@ -240,6 +241,7 @@ const SIDE_KEY = 'ai-sidebar'
 const TAB_KEY = 'ai-tab'
 
 const TABS = [
+  { id: 'agents', label: 'Agents' },
   { id: 'workflows', label: 'Workflows' },
   { id: 'results', label: 'Results' },
 ]
@@ -326,9 +328,10 @@ export default function AiView() {
       <div className="ai-main">
        {/* Workflows lays out its own page: a centered list, and the canvas of the open one as a sub view */}
        {tab === 'workflows' && <Workflows providers={providers} />}
-       {tab !== 'workflows' && (
+       {tab === 'agents' && <Agents />}
+       {tab === 'results' && (
        <div className="ai-column">
-        {tab === 'results' && <PastRuns />}
+        <PastRuns />
        </div>
        )}
       </div>

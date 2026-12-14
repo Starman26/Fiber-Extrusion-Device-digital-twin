@@ -8,7 +8,7 @@ from twin.control.fred3_loops import SETPOINTS as SETPOINTS_FRED3, pct
 
 MACHINES = {
     # MIT FrED, Work Station 8 (fred-device GUI): duty %, temperature and spooler PIDs, no diameter loop.
-    "mit": {"setpoints": SETPOINTS_MIT, "sensors": {"thermistor": {"Ts": 0.1, "alpha": 0.1667}, "encoder": {"Ts": 0.1}},
+    "mit": {"setpoints": SETPOINTS_MIT, "sensors": {"thermistor": {"Ts": 0.1, "alpha": 0.1667}, "encoder": {"Ts": 0.1, "rpm_discard": 65.0}},
             "health": {"heater_pwm_nom": 12.0, "heater_pwm_max": 100.0, "motor_pwm_nom": 35.0, "motor_pwm_max": 100.0}},
     # Edu FrED V3.0 ESP32 firmware: PWM counts, diameter/rpm cascade. Heater range 2-15/255 is too low for the identified heater.
     "v3": {"setpoints": {**SETPOINTS, "rpm": 30.0}, "sensors": {"thermistor": {"Ts": 0.2, "alpha": 0.3}, "encoder": {"Ts": 0.01}},

@@ -23,7 +23,15 @@ TIMEOUT_S = 120.0
 
 
 class LLMError(RuntimeError):
-    pass
+    """A failed call; status is the HTTP code when the provider answered one."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
+# The provider is busy or limiting the rate: worth trying the same call again after a wait
+RETRYABLE = (429, 503, 529)
 
 
 def credentials(provider) -> tuple:
@@ -48,7 +56,7 @@ def _post(url, headers, body):
             return json.loads(resp.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:400]
-        raise LLMError("HTTP %s from %s: %s" % (exc.code, url.split("/")[2], detail)) from exc
+        raise LLMError("HTTP %s from %s: %s" % (exc.code, url.split("/")[2], detail), status=exc.code) from exc
     except urllib.error.URLError as exc:
         raise LLMError("cannot reach %s: %s" % (url.split("/")[2], exc.reason)) from exc
     except ValueError as exc:

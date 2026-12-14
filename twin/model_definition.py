@@ -26,13 +26,19 @@ BLOCKS = [
         "title": "Feed stepper",
         "inputs": ["feed_rpm"],
         "outputs": ["feed_speed"],
-        "symbols": {"feed_rpm": "n_s", "feed_speed": "v_f", "step_loss": "s_{loss}"},
-        "params": {"p": p(30.9, "mm/rev", "estimated")},
-        "health": {"step_loss": 0},
-        "health_range": {"step_loss": [0, 1]},
-        "state": {},
+        "symbols": {"feed_rpm": "n_s", "feed_speed": "v_f", "step_loss": "s_{loss}", "surge": "s_{surge}", "t_surge": "t_s",
+                    "surge_low": "k_{low}", "surge_high": "k_{high}", "surge_period": "T_s", "starved": "\\sigma"},
+        # surge (fault F6, feed surging: voids or intermittent feeding): while 1 the feed is surge_low for the first third
+        # of every surge_period and surge_high for the rest, so the mean feed stays near nominal
+        "params": {"p": p(30.9, "mm/rev", "estimated"), "surge_low": p(0.2, "-", "assumed"), "surge_high": p(1.4, "-", "assumed"),
+                   "surge_period": p(60, "s", "assumed")},
+        "health": {"step_loss": 0, "surge": 0},
+        "health_range": {"step_loss": [0, 1], "surge": [0, 1]},
+        "state": {"t_surge": 0},
         "equations": [
-            eq("feed_speed", "feed_rpm / 60 * p * (1 - step_loss)"),
+            eq("t_surge", "surge", kind="rate"),
+            eq("starved", "clip((sin(2 * pi * t_surge / surge_period + pi / 6) - 0.5) * 1000, 0, 1)"),
+            eq("feed_speed", "feed_rpm / 60 * p * (1 - step_loss) * (1 + surge * (starved * (surge_low - 1) + (1 - starved) * (surge_high - 1)))"),
         ],
     },
     {
@@ -40,16 +46,19 @@ BLOCKS = [
         "title": "Nozzle",
         "inputs": ["feed_speed", "hot_end_temperature"],
         "outputs": ["flow_rate", "melt_efficiency"],
-        "symbols": {"feed_speed": "v_f", "hot_end_temperature": "T", "flow_rate": "Q", "melt_efficiency": "\\eta_m", "clog": "c"},
+        "symbols": {"feed_speed": "v_f", "hot_end_temperature": "T", "flow_rate": "Q", "melt_efficiency": "\\eta_m", "clog": "c",
+                    "x_fed": "x_f", "preform_var": "a_{pre}", "preform_period": "\\lambda_{pre}"},
         "params": {"D_r": p(7, "mm", "firmware"), "T_melt": p(60, "degC", "assumed"), "T_ok": p(74, "degC", "identified 2026-10-22 22:06"),
                    "k_Q": p(0.39, "-", "identified")},
-        "health": {"clog": 0},
-        "health_range": {"clog": [0, 1]},
-        "state": {},
+        # preform_var / preform_period: fault F6 (prepared preform), relative diameter amplitude and period along the rod
+        "health": {"clog": 0, "preform_var": 0, "preform_period": 5},
+        "health_range": {"clog": [0, 1], "preform_var": [0, 0.5], "preform_period": [0.1, None]},
+        "state": {"x_fed": 0},
         "equations": [
+            eq("x_fed", "feed_speed", kind="rate"),
             eq("melt_efficiency", "clip((hot_end_temperature - T_melt) / (T_ok - T_melt), 0, 1)"),
             # k_Q: provisional, one operating point (IG-028 run 2026-10-22)
-            eq("flow_rate", "pi / 4 * D_r**2 * feed_speed * melt_efficiency * (1 - clog) * k_Q"),
+            eq("flow_rate", "pi / 4 * (D_r * (1 + preform_var * sin(2 * pi * x_fed / preform_period)))**2 * feed_speed * melt_efficiency * (1 - clog) * k_Q"),
         ],
     },
     {
@@ -58,7 +67,7 @@ BLOCKS = [
         "inputs": ["heater_pwm", "feed_speed"],
         "outputs": ["hot_end_temperature"],
         "symbols": {"heater_pwm": "u_h", "feed_speed": "v_f", "hot_end_temperature": "T_{out}", "efficiency": "\\eta",
-                    "T_tau": "T_{\\tau}", "K2": "K_2", "K1": "K_1", "K_conv": "K_{conv}", "K_feed": "K_{feed}", "u_max": "u_{max}"},
+                    "stuck_on": "s_{on}", "T_tau": "T_{\\tau}", "K2": "K_2", "K1": "K_1", "K_conv": "K_{conv}", "K_feed": "K_{feed}", "u_max": "u_{max}"},
         "params": {
             "K2": p(0.92, "degC/s per unit duty", "identified exp1 2026-10-05"),
             "K_conv": p(0.00093, "1/s", "identified exp1 2026-10-05"),
@@ -68,12 +77,13 @@ BLOCKS = [
             "T_amb": p(21.7, "degC", "measured 2026-10-05"),
             "u_max": p(100, "%", "firmware"),
         },
-        "health": {"efficiency": 1},
-        "health_range": {"efficiency": [0, 1]},
+        # stuck_on: fault F11, the heater driver stays at full duty whatever the PID asks
+        "health": {"efficiency": 1, "stuck_on": 0},
+        "health_range": {"efficiency": [0, 1], "stuck_on": [0, 1]},
         "state": {"T": "T_amb", "T_tau": "T_amb"},
         "equations": [
             eq("T_tau", "T", kind="delay", delay="tau"),
-            eq("T", "K2 * efficiency * heater_pwm / u_max - K_conv * (T_tau - T_amb) - K_feed * feed_speed * (T_tau - T_amb) - K1 * ((T_tau + 273.15)**4 - (T_amb + 273.15)**4)", kind="rate"),
+            eq("T", "K2 * efficiency * (heater_pwm * (1 - stuck_on) + u_max * stuck_on) / u_max - K_conv * (T_tau - T_amb) - K_feed * feed_speed * (T_tau - T_amb) - K1 * ((T_tau + 273.15)**4 - (T_amb + 273.15)**4)", kind="rate"),
             eq("hot_end_temperature", "T"),
         ],
     },
@@ -151,19 +161,22 @@ BLOCKS = [
         "symbols": {"flow_rate": "Q", "take_up_speed": "v_t", "hot_end_temperature": "T", "fan_level": "u_a", "filament_temperature": "T_f",
                     "fiber_diameter": "d", "d_max": "d_{max}", "d_mass": "d_m", "d_target": "d^*", "c_T": "c_T", "c_fan": "c_{fan}",
                     "fan_ref": "u_{a,ref}", "tau_d": "\\tau_d", "drawing": "\\chi", "v_min": "v_{min}", "v_band": "v_{band}",
-                    "tau_off": "\\tau_{off}"},
+                    "tau_off": "\\tau_{off}", "can_break": "b", "T_break": "T_{break}", "broken": "\\beta"},
         # Level 1, IG-028 run 2026-10-22 22:06: mass conservation times the draw factor, first-order lag.
         # drawing (0..1) gates the target on take-up; not drawing, d decays with tau_off.
         # k_sync: level correction adapted by twin/sync.py.
         "params": {"d_max": p(2, "mm", "assumed"), "c_T": p(0.0018, "1/degC", "identified"), "c_fan": p(-0.117, "-", "identified"),
                    "T_ref": p(97, "degC", "identified"), "fan_ref": p(0.3, "-", "identified"), "tau_d": p(25, "s", "identified"),
                    "v_min": p(2, "mm/s", "assumed"), "v_band": p(2, "mm/s", "assumed"), "tau_off": p(2, "s", "assumed"),
-                   "k_sync": p(1, "-", "observer")},
-        "health": {},
-        "health_range": {},
-        "state": {"d": 0},
+                   "k_sync": p(1, "-", "observer"), "T_break": p(127, "degC", "assumed")},
+        # can_break: fault F11. 1: above T_break the fiber breaks (broken latches) and the spinline stops drawing; back
+        # to 0 the fiber is threaded again. 0 (nominal): no break model, so validated runs are unchanged.
+        "health": {"can_break": 0},
+        "health_range": {"can_break": [0, 1]},
+        "state": {"d": 0, "broken": 0},
         "equations": [
-            eq("drawing", "clip((take_up_speed - v_min) / v_band, 0, 1)"),
+            eq("broken", "can_break * max(broken, clip((hot_end_temperature - T_break) * 10, 0, 1))"),
+            eq("drawing", "clip((take_up_speed - v_min) / v_band, 0, 1) * (1 - broken)"),
             eq("d_mass", "min(sqrt(4 * flow_rate / (pi * max(take_up_speed, 1e-09))), d_max)"),
             eq("d_target", "k_sync * drawing * d_mass * clip(1 + c_T * (hot_end_temperature - T_ref) + c_fan * (fan_level - fan_ref), 0.5, 1.5)"),
             eq("d", "(d_target - d) / (tau_d * drawing + tau_off * (1 - drawing))", kind="rate"),

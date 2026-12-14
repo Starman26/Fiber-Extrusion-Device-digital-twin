@@ -327,10 +327,12 @@ def build(machine):
                        "measured_temperature += alpha·(T_adc - measured_temperature)", ["hot_end_temperature"])]),
         "encoder": ("Sensor · encoder", [("measured_rpm",
                     "position += rpm/60·counts_per_rev·dt·(1 - missed_counts);\n"
-                    "every Ts: measured_rpm = |Δfloor(position)| / counts_per_rev / Ts · 60", ["rpm"])]),
+                    "every Ts: measured_rpm = |Δfloor(position)| / counts_per_rev / Ts · 60;\n"
+                    "glitch (glitch_rate): × U(glitch_gain_min, glitch_gain_max);  > rpm_discard (if > 0): 0", ["rpm"])]),
         "camera": ("Sensor · camera (virtual)", [("measured_diameter",
-                   "every 1/fps:  px = round((d + bias)/mm_per_px + noise(sigma_px·noise_mult));\n"
-                   "measured_diameter = EMA_alpha(median_7(px)) · mm_per_px", ["fiber_diameter"])]),
+                   "every 1/fps, unless dropped or take_up_speed < min_speed:\n"
+                   "px = round((d + bias)/mm_per_px + noise(sigma_px·noise_mult));\n"
+                   "measured_diameter = EMA_alpha(median_7(px)) · mm_per_px", ["fiber_diameter", "take_up_speed"])]),
     }
     for bid in order:
         if bid in sensors:
@@ -374,8 +376,11 @@ def build(machine):
     # health values driven by the fault queue
     outputs_of = {"thermistor": "m:measured_temperature", "encoder": "m:measured_rpm", "camera": "m:measured_diameter",
                   "heater": "m:heater.T", "nozzle": "m:nozzle.flow_rate", "stepper": "m:stepper.feed_speed",
-                  "motor": "m:motor.rpm_ss", "spool": "m:spool.take_up_speed", "fans": "m:fans.fan_level"}
+                  "motor": "m:motor.rpm_ss", "spool": "m:spool.take_up_speed", "fans": "m:fans.fan_level",
+                  "spinline": "m:spinline.broken"}
     for kind, fault in FAULTS.items():
+        if not fault.get("enabled", True):
+            continue
         for block, param, value in fault["twin"]:
             g.edge("a:fault_twin", outputs_of[block], "fault")
             g.nodes[outputs_of[block]]["note"] += "Fault %s: %s.%s = %s. " % (kind, block, param, value)

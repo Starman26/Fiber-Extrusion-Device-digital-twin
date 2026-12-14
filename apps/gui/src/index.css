@@ -86,7 +86,6 @@ body,
   min-height: 40px;
   padding: 6px 12px;
   background: var(--bar);
-  border-bottom: 1px solid var(--divider);
 }
 
 .playback-tools {
@@ -564,6 +563,12 @@ body,
   background: #fff;
 }
 
+/* On short screens the sidebar scrolls; its parts keep their own height instead of
+   being squeezed (a squeezed foot let its centred content spill over the controls) */
+.playback-twin-setup > * {
+  flex-shrink: 0;
+}
+
 .playback-twin-setup .pick-pop {
   width: 18rem;
 }
@@ -652,8 +657,12 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
+  /* Same height as the page's title bar beside it (36px with its lines), so the two line up */
+  box-sizing: border-box;
+  height: 36px;
   margin: 0 -16px;
-  padding: 8px 16px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--divider);
   background: #f3f3f5;
 }
 
@@ -789,19 +798,30 @@ body,
   flex-direction: column;
   gap: 6px;
   margin-top: 8px;
+  /* room for the card shadows */
+  padding: 2px 4px 6px;
 }
 
+/* Same card as the database list (.playback-library-row) */
 .failure-item {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 2px;
-  border-bottom: 1px solid var(--line);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: box-shadow 0.15s;
 }
 
-.failure-item.active {
-  border-bottom-color: var(--health);
-  background: var(--health-soft);
+.failure-item:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.failure-item .failure-text strong {
+  font-size: 0.92rem;
+  font-weight: 500;
 }
 
 .failure-item.done,
@@ -850,9 +870,9 @@ body,
   width: 100%;
 }
 
-.twin-save-dialog textarea.field-input {
-  resize: vertical;
-  font: inherit;
+.twin-save-dialog .field-input:focus {
+  outline: 1px solid #b0b0b6;
+  border-color: #b0b0b6;
 }
 
 .twin-save-actions {
@@ -862,6 +882,9 @@ body,
   margin-top: 4px;
 }
 
+.twin-unsaved { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.twin-unsaved select { flex: 1; min-width: 0; font-size: 0.74rem; padding: 3px 6px; }
+.twin-unsaved .playback-pill { flex: none; }
 .twin-save-note {
   color: var(--signal);
 }
@@ -1184,31 +1207,108 @@ body,
   align-items: center;
   justify-content: flex-start;
   gap: 16px;
-  padding: calc(38vh - 36px) 0 0;
+  padding: 0;
   overflow: auto;
   position: relative;
 }
 
-/* Faint animated ASCII blobs behind the welcome heading */
-.ascii-waves {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: calc(38vh + 40px);
-  margin: 0;
-  overflow: hidden;
-  color: #1a1a1a;
-  font: 12px/13px var(--mono);
-  white-space: pre;
-  opacity: 0.06;
-  pointer-events: none;
-  user-select: none;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 25%, #000 60%, transparent);
-  mask-image: linear-gradient(to bottom, transparent, #000 25%, #000 60%, transparent);
+/* Welcome on the left, search and experiment cards on the right */
+.playback-library > .playback-library-split {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 80px;
+  width: min(1200px, 100% - 56px);
 }
 
-.playback-library > :not(.ascii-waves) {
+.playback-library-main {
+  flex: 0 1 560px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* A shorter block, centred beside the welcome; the list scrolls inside it */
+  align-self: center;
+  height: min(520px, 62vh);
+}
+
+/* Left column: welcome heading with the quick actions under it */
+.playback-welcome-col {
+  flex: 0 1 420px;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.quick-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: #f2f2f4;
+  color: #2a2a2e;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.quick-action:hover {
+  background: #e7e7ea;
+}
+
+.quick-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.quick-action svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+/* Narrow windows stack the two columns again */
+@media (max-width: 900px) {
+  .playback-library > .playback-library-split {
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .playback-library-split > .playback-welcome-col {
+    flex: none;
+    align-self: stretch;
+    align-items: center;
+    padding: 12vh 0 0;
+    text-align: center;
+  }
+
+  .quick-actions {
+    justify-content: center;
+  }
+
+  .playback-library-main {
+    align-self: stretch;
+    height: auto;
+    flex: 1;
+  }
+}
+
+.playback-library > * {
   position: relative;
 }
 
@@ -1250,15 +1350,14 @@ body,
 }
 
 .playback-welcome {
-  flex-shrink: 0;
-  margin: 0 0 48px;
-  padding: 0 28px;
+  margin: 0;
+  padding: 0;
   color: #0f0f10;
-  font-size: 1.75rem;
+  font-size: 2.25rem;
   font-weight: 400;
   line-height: 1.3;
   letter-spacing: -0.01em;
-  text-align: center;
+  text-align: left;
   text-wrap: balance;
 }
 
@@ -1287,13 +1386,14 @@ body,
   display: flex;
   align-items: center;
   gap: 8px;
-  width: min(860px, 100% - 56px);
+  width: 100%;
   flex-shrink: 0;
   height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
   color: #6b6b70;
 }
 
@@ -1324,10 +1424,17 @@ body,
   display: flex;
   flex-direction: column;
   align-self: stretch;
-  min-height: 220px;
+  gap: 6px;
+  min-height: 0;
   flex: 1;
-  /* 430px = half of the 860px column (no scrollbars in the app, so no gutter to leave) */
-  padding: 0 max(28px, calc(50% - 430px)) 140px;
+  /* 6px around the cards keeps their shadows from being cut off */
+  padding: 4px 6px 40px;
+  position: relative;
+  overflow-x: hidden;
+  /* Cards fade out at both edges of the list instead of being cut */
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 56px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 12px, #000 calc(100% - 56px), transparent);
+  margin: 0 -6px;
   overflow: auto;
 }
 
@@ -1337,7 +1444,7 @@ body,
   align-items: flex-start;
   gap: 2px;
   width: 100%;
-  padding: 10px 72px 10px 4px;
+  padding: 8px 72px 8px 14px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -1346,8 +1453,20 @@ body,
   cursor: pointer;
 }
 
+/* Each experiment is a card */
 .playback-library-row {
   position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: box-shadow 0.15s;
+}
+
+.playback-library-row:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 .playback-library-download {
@@ -1412,13 +1531,6 @@ body,
   cursor: default;
 }
 
-.playback-library-row:hover .playback-library-item {
-  background: #f7f7f8;
-}
-
-.playback-library-item:hover {
-  background: #f7f7f8;
-}
 
 /* Text nudges right on hover; the row background stays put */
 .playback-library-item > * {
@@ -1956,6 +2068,8 @@ body,
   min-height: 40px;
   padding: 0 16px;
   background: #fff;
+  /* A line above too, like every page bar under the app tab bar */
+  border-top: 1px solid var(--divider);
   border-bottom: 1px solid var(--divider);
 }
 
@@ -4311,6 +4425,8 @@ body,
   gap: 6px;
   padding: 6px 10px;
   background: #efeff1;
+  /* a line above too, like the page bars under the app tab bar */
+  border-top: 1px solid var(--divider);
   border-bottom: 1px solid var(--divider);
 }
 
@@ -4558,31 +4674,45 @@ body,
   align-items: center;
   gap: 14px;
   padding: 6px 12px;
+  /* A line above too: it parts each page's bar from the app's tab bar */
+  border-top: 1px solid var(--divider);
   border-bottom: 1px solid var(--divider);
   font: 12px "Segoe UI", system-ui, sans-serif;
 }
 
+/* View selectors of every page: same look as the app's own tabs (.playback-view in the top bar) */
 .view-tabs {
   display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .view-tabs button {
   display: inline-flex;
   align-items: center;
   height: 22px;
-  padding: 0 8px;
-  border: 1px solid #c4c4c9;
-  border-radius: 2px;
-  background: #fff;
-  color: #1a1a1a;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #3a3a3a;
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.view-tabs button:hover {
+  background: #dadade;
+}
+
 .view-tabs button.on {
-  border-color: #4a4a50;
-  background: #4a4a50;
-  color: #fff;
+  background: #d2d2d7;
+  color: #1a1a1a;
+}
+
+.view-tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .ai-github {
@@ -4667,20 +4797,10 @@ textarea,
   background: #f2f2f4;
 }
 
-/* Click ripple of ASCII characters over the App background; clicks pass through */
-.playback-library > .ascii-ripple {
-  position: fixed;
-  inset: 0;
-  z-index: 3;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-}
-
 /* Errors opening or saving an experiment stay above the list, where they can be read */
-.playback-library > .playback-library-alert {
+.playback-library-main > .playback-library-alert {
   flex-shrink: 0;
-  width: min(860px, 100% - 56px);
+  width: 100%;
   margin: 0;
   color: #9e2b2b;
   font-size: 0.8rem;
@@ -4782,6 +4902,11 @@ body:has(.code-drawer.resizing) {
 
 .twin-code-slot {
   display: contents;
+}
+
+/* App pane: title bar + charts on the left, the charts code drawer full height on the right */
+.playback-board-row > .playback-board {
+  min-width: 0;
 }
 
 /* App pane: the session title bar matches the Digital Twin title bar */
@@ -5640,15 +5765,233 @@ body.wf-resizing { cursor: ns-resize; user-select: none; }
 .webcam-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--divider); flex: none; }
 .webcam-dot.on { background: var(--signal); }
 .webcam-dot.off { background: var(--health); }
-.webcam-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
+.webcam-grid { display: flex; flex-direction: column; gap: 16px; flex: none; }
 .webcam-pane { display: flex; flex-direction: column; gap: 6px; margin: 0; min-width: 0; }
 .webcam-name { font-weight: 600; color: var(--text); flex: none; }
 .webcam-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .webcam-stage { display: flex; align-items: center; justify-content: center; min-height: 160px; border: 1px solid var(--line); border-radius: 8px; background: #111114; overflow: hidden; }
-.webcam-frame { display: block; max-width: 100%; max-height: 52vh; object-fit: contain; image-rendering: auto; }
+.webcam-frame { display: block; width: 100%; height: auto; image-rendering: auto; }
 .webcam-empty { color: #8a8a90; font-size: 0.85rem; padding: 40px; }
 .webcam-clips { display: flex; flex-direction: column; gap: 6px; }
 .webcam-note { margin: 0; font-size: 0.74rem; color: var(--muted); }
 .webcam-clip { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.webcam-clip.pending { border-style: dashed; }
+.webcam-clip.selected { border-color: var(--accent); }
+.webcam-clip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.webcam-clip-actions { display: flex; gap: 6px; flex: none; }
+.webcam-dot.rec { display: inline-block; margin-right: 6px; vertical-align: middle; background: #c0392b; animation: webcam-rec 1.2s ease-in-out infinite; }
+@keyframes webcam-rec { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .webcam-dot.rec { animation: none; } }
+.clip-player { display: flex; flex-direction: column; gap: 10px; }
+.clip-head { display: flex; align-items: center; gap: 10px; }
+.clip-head .playback-pill { margin-left: auto; }
+.clip-state { font-size: 0.74rem; color: var(--muted); padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; }
+.clip-state.on { color: #fff; background: var(--health); border-color: var(--health); }
+.clip-controls { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; }
+.clip-track { position: relative; flex: 1; min-width: 120px; display: flex; align-items: center; }
+.clip-track input[type=range] { position: relative; width: 100%; margin: 0; background: transparent; }
+.clip-fault-band { position: absolute; top: 50%; height: 10px; transform: translateY(-50%); background: color-mix(in srgb, var(--health) 30%, transparent); border-radius: 3px; pointer-events: none; }
+.clip-time { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 9.5em; text-align: right; }
+.clip-values { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 12px; margin: 0; }
+.clip-values div { display: flex; flex-direction: column; }
+.clip-values dt { font-size: 0.7rem; color: var(--muted); }
+.clip-values dd { margin: 0; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .webcam-clip-name { font-size: 0.8rem; font-weight: 600; }
 .webcam-path { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); word-break: break-all; user-select: all; }
+
+/* Narrow windows (a side panel open, a small screen): the bars wrap onto a second line
+   instead of overlapping or cutting their controls off. No sideways scrolling here, it
+   would clip the pop-overs that open from these bars. */
+.view-tabbar,
+.playback-session,
+.code-editor-bar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.view-tabs {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.code-editor-bar button,
+.view-tabs button,
+.playback-session-title,
+.twin-map-title {
+  white-space: nowrap;
+}
+
+/* App title bar: stays one line and shrinks to its width (code drawer open, small window).
+   The name gives way first, then the Start/End labels, then the Code editor label. */
+.playback-board > .playback-session {
+  flex-wrap: nowrap;
+  container-type: inline-size;
+  container-name: app-bar;
+}
+
+.playback-board > .playback-session > * {
+  flex-shrink: 0;
+}
+
+.playback-board > .playback-session .playback-session-title {
+  flex: 0 1 22ch;
+  width: 0;
+  min-width: 5ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playback-board > .playback-session .view-tabs {
+  flex-wrap: nowrap;
+}
+
+.playback-board > .playback-session .cutter-field input {
+  width: 6.6rem;
+}
+
+@container app-bar (max-width: 1000px) {
+  .playback-board > .playback-session .cutter-field > span {
+    display: none;
+  }
+
+  .playback-board > .playback-session .cutter-fields-inline {
+    gap: 6px;
+  }
+}
+
+@container app-bar (max-width: 860px) {
+  .playback-board > .playback-session .chart-code-button {
+    font-size: 0;
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 980px) {
+  /* Top bar: sign-in and the open file on the first line, the app tabs centred on the next */
+  .playback-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .playback-bar > .playback-views {
+    position: static;
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: center;
+    transform: none;
+  }
+}
+
+/* While a failure is active: a red aura on every edge and corner of the window that pulses.
+   It sits over everything and lets every click through. */
+.fault-aura {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px rgba(220, 38, 38, 0.55),
+    inset 0 0 36px 10px rgba(220, 38, 38, 0.38),
+    inset 0 0 110px 24px rgba(220, 38, 38, 0.16);
+  animation: fault-aura-pulse 1.4s ease-in-out infinite;
+}
+
+/* Its message: red text at the bottom of the window, centred (in the timeline dock row). Drawn by the aura itself
+   (CSS only), so it comes and goes with it; it does not pulse, so it stays readable. */
+.fault-aura::after {
+  content: "A failure has been injected";
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  color: #dc2626;
+  font: 600 0.95rem/1.2 "Segoe UI", system-ui, sans-serif;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* The glow pulses (not the opacity, which would also fade the message) */
+@keyframes fault-aura-pulse {
+  0%, 100% {
+    box-shadow:
+      inset 0 0 0 2px rgba(220, 38, 38, 0.55),
+      inset 0 0 36px 10px rgba(220, 38, 38, 0.38),
+      inset 0 0 110px 24px rgba(220, 38, 38, 0.16);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 0 2px rgba(220, 38, 38, 0.14),
+      inset 0 0 36px 10px rgba(220, 38, 38, 0.1),
+      inset 0 0 110px 24px rgba(220, 38, 38, 0.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fault-aura { animation: none; }
+}
+
+/* Shared sessions: the host's Share button and its popover (ShareButton.jsx), and the viewer page (Spectator.jsx) */
+.share {
+  position: relative;
+  display: inline-flex;
+  margin-left: 6px;
+}
+
+/* Same popover as the twin version's (.twin-version-pop), opening from the right end of the bar */
+.share-pop {
+  left: auto;
+  right: 0;
+}
+
+.share-pop .twin-version-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.share-code {
+  margin-left: auto;
+  color: #3a3a3a;
+  font: 600 13px var(--mono);
+  letter-spacing: 0.12em;
+}
+
+.share-pop .twin-version-note:last-child { margin-bottom: 0; }
+.share-pop > .playback-pill { margin-top: 2px; }
+
+.watch-join { max-width: 520px; margin: 0 auto; text-align: center; }
+.watch-join .playback-welcome { text-align: center; }
+.watch-join-row { display: flex; align-items: center; gap: 8px; }
+.watch-join-row .field-input { width: 220px; }
+.watch-code { font-family: var(--mono); letter-spacing: 0.12em; color: var(--text); }
+/* No accent colour on the viewer's entry screens: neutral focus ring */
+.watch-join .field-input:focus { outline: 1px solid #4a4a50; border-color: #4a4a50; }
+.watch-join .playback-pill:focus-visible { outline-color: #4a4a50; }
+
+.watch-status {
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.watch-sep { color: var(--divider); }
+
+.watch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--divider);
+}
+
+.watch-dot.on { background: var(--signal); }
+
+.tester-toggle { margin-left: 6px; }
+
+/* Which failure is it? (FailureQuiz.jsx): the list a viewer or the tester picks from, in the Failure side */
+.failure-quiz .quiz-note { margin: 0 0 8px; white-space: normal; }
+.quiz-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.quiz-group { display: flex; flex-direction: column; gap: 1px; }
+.quiz-group .twin-version-sub { margin: 4px 0 2px; }
+.quiz-group .pick-item { white-space: normal; }
+.failure-answers .failure-text .gui-label { white-space: normal; }

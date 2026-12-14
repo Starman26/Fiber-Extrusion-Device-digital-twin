@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import DiameterGauge from './DiameterGauge.jsx'
 import RangeCutter from './RangeCutter.jsx'
 import TemperatureHeatmap, { sessionStats } from './TemperatureHeatmap.jsx'
-import TwinCharts, { CodeButton, useChartSpec, useTwinCharts } from './TwinCharts.jsx'
+import TwinCharts, { chartSpecs, CodeButton, fixCharts, useChartSpec, useTwinCharts } from './TwinCharts.jsx'
 import CodeEditor, { CodeDrawer } from './CodeEditor.jsx'
 import ChartFocus from './ChartFocus.jsx'
 import ProcessFigure from './ProcessFigure.jsx'
@@ -11,9 +11,13 @@ import WebcamView, { cameraStore } from './WebcamView.jsx'
 import { isShadowed } from '../chartSpec.js'
 import { actuateFred, cancelFault, deleteRunFile, fredFault, fredPhase, liveCommand, liveEvents, runFileText, startFaultNow, startFred, startLive } from '../liveTwin.js'
 import { cloud, findExperiment, uploadExperiment } from '../experiments.js'
+import { uploadRunClips } from '../clipUpload.js'
 import { faultLabel, useFaults } from '../faults.js'
 import { fetchTwinVersion } from '../twinVersion.js'
 import { LIVE_ROWS, liveStore } from '../liveStore.js'
+import { shareEnd, shareTap, useShare } from '../share.js'
+import FailureQuiz, { AnswerList } from './FailureQuiz.jsx'
+import { scrubData } from '../viewOnly.js'
 import { TwinVersionBadge } from './TwinVersion.jsx'
 
 const MODES = [['closed', 'Close loop'], ['open', 'Open loop'], ['off', 'Off']]
@@ -793,10 +797,43 @@ function localName(date) {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
+// rows and seconds of a run CSV (a run saved later, from outputs/, has no live snapshot to count them)
+function csvSpan(text) {
+  const lines = text.split(/\r?\n/).filter(Boolean)
+  const col = (lines[0] || '').split(',').indexOf('t_s')
+  const t = (line) => Number((line || '').split(',')[col])
+  const durationS = col >= 0 && lines.length > 2 ? t(lines[lines.length - 1]) - t(lines[1]) : null
+  return { rows: Math.max(0, lines.length - 1), durationS: Number.isFinite(durationS) ? durationS : null }
+}
+
+// FrED runs left in outputs/ without being saved or discarded (the app closed or reloaded mid-run): save them later
+function UnsavedRuns({ onSave, refresh }) {
+  const [runs, setRuns] = useState([])
+  const [pick, setPick] = useState('')
+  useEffect(() => {
+    let alive = true
+    fetch('/api/live/unsaved').then((r) => (r.headers.get('content-type') || '').includes('json') ? r.json() : null)
+      .then((data) => { if (alive && data?.ok) { setRuns(data.runs); setPick(data.runs[0]?.file || '') } }).catch(() => {})
+    return () => { alive = false }
+  }, [refresh])
+  if (!runs.length) return null
+  const run = runs.find((r) => r.file === pick) || runs[0]
+  return (
+    <div className="twin-unsaved" aria-label="Runs not saved yet">
+      <select className="field-input" value={run.file} onChange={(e) => setPick(e.target.value)} aria-label={`${runs.length} runs not saved yet`}>
+        {runs.map((r) => (
+          <option key={r.file} value={r.file}>{r.file.replace(/^shadow_|\.csv$/g, '')} · {(r.bytes / 1e6).toFixed(1)} MB{r.clips ? ` · ${r.clips} clip${r.clips > 1 ? 's' : ''}` : ''}</option>
+        ))}
+      </select>
+      <button type="button" className="playback-pill" title={`${runs.length} FrED run${runs.length > 1 ? 's' : ''} in outputs/ not saved to the database yet`}
+        onClick={() => onSave({ kind: 'fred', file: run.file, later: true, clips: run.clips, stamp: new Date(run.modified) })}>Save run…</button>
+    </div>
+  )
+}
+
 function SaveRunDialog({ ask, onClose }) {
   const fred = ask.kind === 'fred'
   const [name, setName] = useState(`${fred ? 'FrED + twin' : 'Twin simulation'} ${localName(ask.stamp)}`)
-  const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const minutes = Number.isFinite(ask.durationS) ? (ask.durationS / 60).toFixed(1) : '—'
@@ -808,19 +845,21 @@ function SaveRunDialog({ ask, onClose }) {
     try {
       setBusy(fred ? 'Reading the run file…' : 'Preparing the CSV…')
       const text = fred ? await runFileText(ask.file) : snapshotCsv(ask.snap, ask.version)
+      const { rows, durationS } = Number.isFinite(ask.rows) ? ask : csvSpan(text)
       setBusy('Uploading to the database…')
       const already = await findExperiment(text)
-      if (!already) {
-        await uploadExperiment({
-          name, notes, filename: fred ? ask.file : `twin_sim_${localName(ask.stamp).replace(/[-: ]/g, '')}.csv`,
-          text, durationS: ask.durationS, sampleCount: ask.rows,
-        })
-      }
+      const experiment = already || await uploadExperiment({
+        name, notes: '', filename: fred ? ask.file : `twin_sim_${localName(ask.stamp).replace(/[-: ]/g, '')}.csv`,
+        text, durationS, sampleCount: rows,
+      })
+      // the fault clips (both cameras, rows, fault.json) next to the experiment; their local folders stay
+      const clips = fred ? await uploadRunClips(cloud, experiment.id, ask.file, setBusy) : []
       if (fred) {
         setBusy('Deleting the local copy…')
         await deleteRunFile(ask.file)
       }
-      onClose(already ? 'This run was already in the database; local copy deleted.' : `Saved “${name.trim()}” to the database.`)
+      const withClips = clips.length ? ` with ${clips.length} fault clip${clips.length > 1 ? 's' : ''}` : ''
+      onClose(already ? `This run was already in the database${withClips ? `; added its fault clips (${clips.length})` : ''}; local copy deleted.` : `Saved “${name.trim()}” to the database${withClips}.`)
     } catch (e) {
       setBusy('')
       setError(`${e.message || e}. Nothing was deleted${fred ? `: the file is still in outputs/${ask.file}` : ''}.`)
@@ -844,24 +883,21 @@ function SaveRunDialog({ ask, onClose }) {
   return (
     <div className="twin-save-backdrop" role="presentation">
       <div className="twin-save-dialog" role="dialog" aria-modal="true" aria-labelledby="twin-save-title">
-        <h3 id="twin-save-title">Run finished</h3>
+        <h3 id="twin-save-title">{ask.later ? 'Save a run' : 'Run finished'}</h3>
         <p className="gui-label">
-          {fred ? 'Real FrED with its twin' : 'Twin simulation'} · {ask.rows} rows · {minutes} min{fred ? ` · ${ask.file}` : ''}
+          {fred ? 'Real FrED with its twin' : 'Twin simulation'}{Number.isFinite(ask.rows) ? ` · ${ask.rows} rows · ${minutes} min` : ''}{fred ? ` · ${ask.file}` : ''}
         </p>
+        {fred && ask.clips > 0 && <p className="gui-label">{ask.clips} fault clip{ask.clips > 1 ? 's' : ''} (both cameras, rows) are saved with it; the local folders stay.</p>}
         <label className="gui-field">
           <span className="gui-label">Name</span>
           <input className="field-input" value={name} onChange={(e) => setName(e.target.value)} disabled={Boolean(busy)} autoFocus />
-        </label>
-        <label className="gui-field">
-          <span className="gui-label">Notes (optional)</span>
-          <textarea className="field-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={Boolean(busy)} />
         </label>
         {error && <p className="refresh-error">{error}</p>}
         {busy && <p className="gui-label">{busy}</p>}
         <div className="twin-save-actions">
           <button type="button" className="playback-pill" onClick={discard} disabled={Boolean(busy)}>Discard</button>
-          {fred && error && (
-            <button type="button" className="playback-pill" onClick={() => onClose(`Kept in outputs/${ask.file}`)} disabled={Boolean(busy)}>Keep local file</button>
+          {fred && (error || ask.later) && (
+            <button type="button" className="playback-pill" onClick={() => onClose(ask.later && !error ? '' : `Kept in outputs/${ask.file}`)} disabled={Boolean(busy)}>{ask.later && !error ? 'Cancel' : 'Keep local file'}</button>
           )}
           <button type="button" className="playback-pill active" onClick={save} disabled={Boolean(busy)}>Save to database</button>
         </div>
@@ -898,8 +934,9 @@ const OBSERVED = [
 ]
 
 /** Only readings: each variable at the selected row, with its setpoint and what it is compared with. */
-function Observer({ data, idx }) {
-  if (!data?.t?.length) return <section className="gui-block"><p className="gui-label">Run the twin, or connect to the FrED, to see readings.</p></section>
+// hideFailure: a viewer of a shared session is not told which failure is on
+function Observer({ data, idx, hideFailure = false }) {
+  if (!data?.t?.length) return <section className="gui-block"><p className="gui-label">{hideFailure ? 'Readings appear when the host runs the twin.' : 'Run the twin, or connect to the FrED, to see readings.'}</p></section>
   const i = Math.min(idx, data.t.length - 1)
   const at = (names) => {
     for (const name of names) {
@@ -932,10 +969,12 @@ function Observer({ data, idx }) {
           </div>
         )
       })}
+      {!hideFailure && (
       <div>
         <dt>Failure</dt>
         <dd><strong className="observer-text">{fault ? faultLabel(fault) : 'none'}</strong></dd>
       </div>
+      )}
       <div>
         <dt>Time</dt>
         <dd><strong>{mmss(data.t[i])}</strong></dd>
@@ -1011,11 +1050,16 @@ function TwinReadout({ data, idx, fred = false }) {
   )
 }
 
-export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null, onFredOn = () => {} }) {
+export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null, onFredOn = () => {}, onRunning = () => {}, watch = null, tester = false }) {
+  // watch: the feed of a shared session (share.js). The run comes from the host and nothing here can change it.
+  // tester: this computer's own run shown as a viewer would see it (no controls, nothing that names the failure),
+  // to hand the screen to someone; the run goes on underneath and comes back as it is when the mode is left.
+  const viewOnly = Boolean(watch) || tester
   const [form, setForm] = useState(DEFAULTS)
   const [changes, setChanges] = useState([])
   const [draft, setDraft] = useState({ t: '', key: '', value: '', label: '' })
-  const [data, setData] = useState(null)
+  const [rawData, setData] = useState(null)
+  const data = useMemo(() => (tester ? scrubData(rawData) : rawData), [rawData, tester])
   const [running, setRunning] = useState(false)
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState('')
@@ -1043,13 +1087,14 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     try { localStorage.setItem(VIA_KEY, next) } catch { /* storage unavailable */ }
     if (next === 'mcp' && !devices.list && !devices.loading) loadDevices()
   }
-  useEffect(() => { if (via === 'mcp') loadDevices() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!watch && via === 'mcp') loadDevices() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const [fredOn, setFredOn] = useState(false)
   const cam = useRef(null)
   if (!cam.current) cam.current = cameraStore()
   const [fredMode, setFredMode] = useState('watch') // 'watch' | 'control'
   // The tab bar shows Physical Device and Compare only while the FrED is connected
   useEffect(() => { onFredOn(fredOn) }, [fredOn]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onRunning(running) }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
   const [actStatus, setActStatus] = useState(null)
   const [saveAsk, setSaveAsk] = useState(null)
   const [saveNote, setSaveNote] = useState('')
@@ -1059,16 +1104,42 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const [faultQueue, setFaultQueue] = useState([])
   const [faultNote, setFaultNote] = useState(null)
   const [dockOpen, setDockOpen] = useState(true)
-  // The sidebar's foot (IP / MCP) as tall as the timeline dock beside it, so both start at the same line
+  // The timeline dock and the sidebar's foot (IP / MCP) beside it share one height, the taller
+  // of the two contents, so their top lines always meet. Each one's own content height is
+  // measured from its children, which the shared min-height never changes (so no loop).
   const dockRef = useRef(null)
+  // The foot is only there while the sidebar is open: a callback ref re-runs the effect when it comes back
+  const [foot, setFoot] = useState(null)
   const [dockHeight, setDockHeight] = useState(0)
   useEffect(() => {
     const dock = dockRef.current
-    if (!dock || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(() => setDockHeight(dock.offsetHeight))
-    observer.observe(dock)
-    return () => observer.disconnect()
-  }, [])
+    if (!dock || !foot || typeof ResizeObserver === 'undefined') { setDockHeight(0); return undefined }
+    const natural = (el) => {
+      const style = getComputedStyle(el)
+      const kids = [...el.children].filter((kid) => getComputedStyle(kid).position !== 'absolute')
+      const column = style.display.includes('flex') && style.flexDirection.startsWith('column')
+      const gap = column ? (parseFloat(style.rowGap) || 0) * Math.max(0, kids.length - 1) : 0
+      const inner = kids.reduce((sum, kid) => {
+        const k = getComputedStyle(kid)
+        return sum + kid.offsetHeight + (parseFloat(k.marginTop) || 0) + (parseFloat(k.marginBottom) || 0)
+      }, 0)
+      return Math.ceil(inner + gap + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+        + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth))
+    }
+    const measure = () => setDockHeight(Math.max(natural(dock), natural(foot)))
+    const sizes = new ResizeObserver(measure)
+    const watch = () => {
+      sizes.disconnect()
+      for (const el of [dock, foot, ...dock.children, ...foot.children]) sizes.observe(el)
+      measure()
+    }
+    // Rows come and go (saved runs, notes, a folded dock): watch the new children too
+    const rows = new MutationObserver(watch)
+    rows.observe(dock, { childList: true })
+    rows.observe(foot, { childList: true })
+    watch()
+    return () => { sizes.disconnect(); rows.disconnect() }
+  }, [foot])
   const [setupOpen, setSetupOpen] = useState(() => { try { return localStorage.getItem(SETUP_KEY) !== 'collapsed' } catch { return true } })
   const toggleSetup = () => {
     const next = !setupOpen
@@ -1088,8 +1159,38 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const shownSide = sides.some(([id]) => id === side) ? side : 'twin'
   const sideTitle = SIDE_VIEWS.find(([id]) => id === shownSide)[1]
   useEffect(() => { if (SIDE_VIEWS.some(([id]) => id === chartView)) setSide(chartView) }, [chartView])
+  useEffect(() => { noteAction(`side:${shownSide}`) }, [shownSide]) // eslint-disable-line react-hooks/exhaustive-deps
   const num = (value) => (String(value).trim() === '' ? null : Number(value))
   const liveRef = useRef(null)
+  // Which failure is it? Asked to whoever only watches (viewer or Tester view) while a failure is active: the answer,
+  // the time from the alarm and what was opened meanwhile. A viewer's goes to the host (graded there); the tester's stays here.
+  const share = useShare()
+  const [watchAlarm, setWatchAlarm] = useState(null)
+  const [myAnswers, setMyAnswers] = useState({})
+  const [testerAnswers, setTesterAnswers] = useState([])
+  const quiz = useRef(null)
+  const activeFault = faultQueue.find((f) => f.status === 'active') || null
+  const alarm = watch ? watchAlarm : tester && activeFault ? { id: activeFault.id } : null
+  const alarmKey = alarm ? `${rawData?.id ?? ''}:${alarm.id}` : ''
+  const noteAction = (action) => {
+    const q = quiz.current
+    if (q && !q.done) q.actions.push({ t_ms: Date.now() - q.t0, action })
+  }
+  useEffect(() => {
+    if (!viewOnly || !alarm) { quiz.current = null; return }
+    quiz.current = { id: alarm.id, t0: Date.now(), actions: [], done: false }
+    setSide('failure')
+  }, [viewOnly, alarm?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { noteAction(`view:${chartView}`) }, [chartView]) // eslint-disable-line react-hooks/exhaustive-deps
+  const answerFault = (kind) => {
+    const q = quiz.current
+    if (!q || q.done || !alarm) return
+    q.done = true
+    const record = { fault_id: alarm.id, answer: kind, response_ms: Date.now() - q.t0, actions: q.actions, answered_at: new Date().toISOString() }
+    setMyAnswers((current) => ({ ...current, [alarmKey]: { answer: kind, ms: record.response_ms } }))
+    if (watch) watch.answer(record)
+    else setTesterAnswers((list) => [...list, { ...record, who: 'Tester', run: rawData?.id ?? '', truth: activeFault?.kind ?? null, correct: kind === activeFault?.kind }])
+  }
   const lastFeed = useRef(0.2)
   const idxRef = useRef(0)
   const nRef = useRef(0)
@@ -1128,9 +1229,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
 
   useEffect(() => () => {
     const run = liveRef.current
-    if (!run) return
+    if (!run || run.watch) return
     run.source?.close()
     clearInterval(run.timer)
+    shareEnd()
     liveCommand(run.id, { cmd: 'stop' }).catch(() => {})
   }, [])
 
@@ -1237,6 +1339,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     clearInterval(run.timer)
     for (const timeout of Object.values(run.pending)) clearTimeout(timeout)
     liveRef.current = null
+    shareEnd()
     if (run.store.t.length) {
       liveRef.current = run
       flush({ live: false, fail_t: end?.fail_t ?? null, setpoints: end?.setpoints ?? {}, schedule: end?.schedule ?? [] })
@@ -1245,6 +1348,36 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     setRunning(false)
     setPaused(false)
   }
+
+  // Viewer of a shared session: the same store and redraw as a run of this computer, fed by the host
+  useEffect(() => {
+    if (!watch) return undefined
+    const live = { id: 'watch', watch: true, store: null, source: watch, timer: null, pending: {} }
+    liveRef.current = live
+    watch.onmessage = (msg) => {
+      if (msg.head) {
+        fixCharts(msg.head.charts)
+        cam.current.reset()
+        setWatchAlarm(null)
+        nRef.current = 0
+        setData(null)
+        setCut({ t0: 0, t1: 600, head: 0 })
+        live.store = liveStore({ ...msg.head, id: `live-${msg.head.run}` }, LIVE_ROWS)
+        live.drawn = 0
+        live.shown = null
+        setFredOn(Boolean(msg.head.fred))
+        setSide(msg.head.fred ? 'real' : 'twin')
+        setRunning(true)
+        return
+      }
+      if (msg.row) { live.store?.push(msg); cam.current.take(msg); return }
+      if (msg.alarm !== undefined) { setWatchAlarm(msg.alarm); return }
+      if (cam.current.take(msg)) return
+      if (msg.end) { if (live.store?.t.length) flush({ live: false }); setWatchAlarm(null); setRunning(false) }
+    }
+    live.timer = setInterval(() => { if (live.store) flush() }, FLUSH_MS)
+    return () => { clearInterval(live.timer); watch.onmessage = null; if (liveRef.current === live) liveRef.current = null }
+  }, [watch]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pause = () => {
     const run = liveRef.current
@@ -1273,7 +1406,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       if (live.file) deleteRunFile(live.file).catch(() => {}) // no rows received
       return
     }
-    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.rows, durationS: snap.duration, snap, stamp: new Date(), version: live.version })
+    setSaveAsk({ kind: live.file ? 'fred' : 'sim', file: live.file, rows: snap.rows, durationS: snap.duration, snap, stamp: new Date(), version: live.version, clips: cam.current.get().clips.length })
   }
 
   const clearTwin = () => {
@@ -1285,6 +1418,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       clearInterval(run.timer)
       for (const timeout of Object.values(run.pending)) clearTimeout(timeout)
       run.source?.close()
+      shareEnd()
       liveCommand(run.id, { cmd: 'stop' }).catch(() => {})
     }
     nRef.current = 0
@@ -1311,9 +1445,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     source.onmessage = (event) => {
       const msg = JSON.parse(event.data)
       if (live.cleared) return
+      shareTap(msg, { fred: Boolean(live.file), charts: chartSpecs() })
       if (msg.ok === false) { setError(msg.error); finish({ stopped: true }); return }
       if (msg.ok === true) { live.store = liveStore({ ...msg, id: `live-${id}` }, live.file ? LIVE_ROWS : Infinity); return }
-      if (msg.row) { live.store?.push(msg); if (live.warned) { live.warned = false; setError('') } return }
+      if (msg.row) { live.store?.push(msg); cam.current.take(msg); if (live.warned) { live.warned = false; setError('') } return }
       if (cam.current.take(msg)) return
       if (msg.actuate_sent) { setActStatus({ ok: true, text: `Sent: ${actuateText(msg.actuate_sent)} · waiting for the FrED…` }); return }
       if (msg.actuated) { setActStatus({ ok: true, applied: msg.actuated, text: `FrED applied: ${actuateText(msg.actuated)}` }); return }
@@ -1449,13 +1584,15 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
 
   return (
     <div className="playback-twin with-gauge">
-      {barSlot && chartView !== 'figure' && chartView !== 'webcam' && createPortal(
+      {/* Red pulsing aura around the whole window while a failure is active */}
+      {(activeFault || (watch && watchAlarm)) && createPortal(<div className="fault-aura" aria-hidden="true" />, document.body)}
+      {barSlot && !tester && chartView !== 'figure' && chartView !== 'webcam' && createPortal(
         <CodeButton open={chartCode} onClick={() => { setChartCodeOpened(true); setChartCode((open) => !open) }} />,
         barSlot,
       )}
       <div className="playback-twin-stage">
       <div className="playback-twin-body">
-      {chartView === 'figure' ? <ProcessFigure data={data} idx={statusIdx} /> : chartView === 'webcam' ? <WebcamView store={cam.current} connected={fredOn} /> : (
+      {chartView === 'figure' ? <ProcessFigure data={data} idx={statusIdx} /> : chartView === 'webcam' ? <WebcamView store={cam.current} connected={fredOn} clips={!viewOnly} /> : (
       <>
       <DiameterGauge
         session={gaugeSession}
@@ -1502,7 +1639,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       )}
       </div>
       {chartView !== 'figure' && <TwinReadout data={data} idx={statusIdx} fred={fredOn} />}
-      <footer ref={dockRef} className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`}>
+      <footer ref={dockRef} className={`playback-dock playback-twin-dock${dockOpen ? '' : ' collapsed'}`} style={dockHeight ? { minHeight: dockHeight } : undefined}>
         <RangeCutter
           min={tMin}
           max={tMax}
@@ -1516,7 +1653,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           hideFields
           // Nothing run yet: no span to show (the twin has no planned length)
           empty={!data?.t?.length}
-          actions={(
+          actions={viewOnly ? null : (
             <div className="playback-dock-actions">
               <button type="button" className="playback-pill playback-play" onClick={run} aria-pressed={running}>
                 {running ? (
@@ -1540,7 +1677,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
       </footer>
       </div>
       {/* Charts code: in the page's own slot (right of everything, from the selector bar down) when given */}
-      {chartCodeOpened && (codeSlot ? createPortal(chartDrawer, codeSlot) : chartDrawer)}
+      {chartCodeOpened && !tester && (codeSlot ? createPortal(chartDrawer, codeSlot) : chartDrawer)}
       <aside className={`playback-twin-setup gui-form${setupOpen ? '' : ' collapsed'}`}>
           {!setupOpen && (
             <button type="button" className="setup-rail" aria-expanded={false} aria-label="Expand setup panel" title="Expand setup panel" onClick={toggleSetup}>
@@ -1565,7 +1702,10 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               </svg>
             </button>
           </div>
-          {shownSide === 'failure' && (fredOn || running || paused) && (
+          {shownSide === 'failure' && viewOnly && (
+            <FailureQuiz alarm={alarm} mine={myAnswers[alarmKey] || null} onAnswer={answerFault} onPick={(kind) => noteAction(`select:${kind}`)} />
+          )}
+          {shownSide === 'failure' && !viewOnly && (fredOn || running || paused) && (
             <FailurePanel
               queue={faultQueue}
               note={faultNote}
@@ -1578,16 +1718,18 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               onNow={nowFault}
             />
           )}
-          {shownSide === 'failure' && !(fredOn || running || paused) && (
+          {shownSide === 'failure' && !viewOnly && <AnswerList answers={[...testerAnswers, ...share.answers]} />}
+          {shownSide === 'failure' && !viewOnly && !(fredOn || running || paused) && (
             <section className="gui-block"><p className="gui-label">Run the twin, or connect to the FrED, to send failures.</p></section>
           )}
-          {shownSide === 'observer' && <Observer data={data} idx={statusIdx} />}
-          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel note={phaseNote} onPhase={sendPhase} />}
-          {fredOn && shownSide === 'real' && fredMode === 'control' && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
+          {shownSide === 'observer' && <Observer data={data} idx={statusIdx} hideFailure={viewOnly} />}
+          {fredOn && shownSide !== 'observer' && <FiberPhase data={data} canLabel={!viewOnly} note={phaseNote} onPhase={sendPhase} />}
+          {fredOn && shownSide === 'real' && fredMode === 'control' && !viewOnly && <FredActuate data={data} status={actStatus} onSend={sendActuate} />}
           {fredOn && (shownSide === 'real' || shownSide === 'twin') && (
-            <FredControls data={data} idx={statusIdx} target={fredTarget} view={shownSide === 'twin' ? 'twin' : chartView === 'compare' ? 'compare' : 'real'} />
+            <FredControls data={data} idx={statusIdx} target={watch ? 'the host' : fredTarget} view={shownSide === 'twin' ? 'twin' : chartView === 'compare' ? 'compare' : 'real'} />
           )}
-          {!fredOn && shownSide === 'twin' && (
+          {viewOnly && !fredOn && shownSide === 'twin' && <FredControls data={data} idx={statusIdx} target={watch ? 'the host' : 'the twin'} view="real" />}
+          {!viewOnly && !fredOn && shownSide === 'twin' && (
             <div className="side-body">
           <div className="twin-dials">
             <Knob label="Temperature" unit="°C" min={0} max={160} value={form.temperature_setpoint} onChange={set('temperature_setpoint')} />
@@ -1676,10 +1818,12 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           </Block>
             </div>
           )}
-          <div className="side-foot" style={dockHeight ? { minHeight: dockHeight } : undefined}>
+          <div className="side-foot" ref={setFoot} style={dockHeight ? { minHeight: dockHeight } : undefined}>
             {error && <p className="refresh-error">{error}</p>}
             {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
-            {!fredOn && (
+            {!viewOnly && !fredOn && !running && <UnsavedRuns onSave={setSaveAsk} refresh={saveNote} />}
+            {viewOnly && <p className="gui-label">{watch ? 'View only: the host runs this session.' : 'Tester view: view only.'}</p>}
+            {!viewOnly && !fredOn && (
               <div className="view-tabs side-via" role="tablist" aria-label="How to reach the FrED">
                 {[['ip', 'IP', 'Straight to the Raspberry Pi of the FrED on this network (or a session CSV): watch and control'],
                   ['mcp', 'MCP', 'Through your ORION account (Saiph protocol), from anywhere: watch, or control through ORION actions']].map(([id, label, title]) => (
@@ -1690,6 +1834,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
               </div>
             )}
             {!fredOn && via === 'mcp' && devices.error && <p className="refresh-error">{devices.error}</p>}
+            {!viewOnly && (
             <div className="side-connect">
               <button
                 type="button"
@@ -1754,6 +1899,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
                 />
               )}
             </div>
+            )}
           </div>
       </aside>
       {saveAsk && <SaveRunDialog key={saveAsk.stamp.getTime()} ask={saveAsk} onClose={(message) => { setSaveAsk(null); setSaveNote(message || '') }} />}

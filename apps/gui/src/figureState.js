@@ -2,6 +2,7 @@
 // 1 = fully wrinkled) per region. Thresholds sit above the movement of healthy FrED runs of 2026-11-05 to 11-10.
 const WINDOW_S = 10
 export const CALM = 0.15
+export const ROUGH = 0.6 // at or above: very disturbed
 
 const clamp = (v) => Math.min(1, Math.max(0, v))
 const ramp = (value, start, full) => (Number.isFinite(value) ? clamp((value - start) / (full - start)) : 0)
@@ -163,7 +164,7 @@ export function twinSide(data) {
 export function figureState(data, idx) {
   const rest = { active: false, level: 0, note: '' }
   if (!data?.t?.length) {
-    return { status: 'Waiting for data', temperature: NaN, alive: false, thermal: rest, winding: rest, diameter: rest }
+    return { status: 'Waiting for data', led: 'off', temperature: NaN, alive: false, thermal: rest, winding: rest, diameter: rest }
   }
   const to = Math.min(Math.max(0, idx), data.t.length - 1)
   let from = to
@@ -172,7 +173,10 @@ export function figureState(data, idx) {
   const winding = windingAt(data, from, to)
   const diameter = diameterAt(data, from, to)
   const parts = [thermal, winding, diameter]
-  const disturbed = [winding, diameter, ...(thermal.warming ? [] : [thermal])].some((part) => part.level >= CALM)
-  const status = !parts.some((part) => part.active) ? 'At rest' : disturbed ? 'Disturbed' : thermal.warming ? 'Heating up' : 'Stable'
-  return { status, temperature: thermal.temperature, alive: true, thermal, winding, diameter }
+  const peak = Math.max(...[winding, diameter, ...(thermal.warming ? [] : [thermal])].map((part) => part.level))
+  const disturbed = peak >= CALM
+  const resting = !parts.some((part) => part.active)
+  const status = resting ? 'At rest' : disturbed ? 'Disturbed' : thermal.warming ? 'Heating up' : 'Stable'
+  const led = peak >= ROUGH ? 'red' : disturbed ? 'yellow' : 'green'
+  return { status, led, temperature: thermal.temperature, alive: true, thermal, winding, diameter }
 }
