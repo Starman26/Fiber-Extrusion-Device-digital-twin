@@ -70,7 +70,17 @@ def test_retired_preform_variation_still_oscillates_the_diameter():
         assert abs(b[actuator].std() - a[actuator].std()) < 0.2 * a[actuator].std() + 0.05, actuator
 
 
-def test_f9_camera_shift_steps_the_reading_and_not_the_fiber():
+def test_f9_camera_wobble_swings_the_reading_with_a_fixed_period():
+    nominal, faulted = run(), run("camera_wobble")
+    diff = (faulted.measured_diameter - nominal.measured_diameter)
+    up = diff[(faulted.t > T_ON + 6.0) & (faulted.t < T_ON + 10.0)].mean()       # first half period: up
+    down = diff[(faulted.t > T_ON + 16.0) & (faulted.t < T_ON + 20.0)].mean()    # second half: down
+    again = diff[(faulted.t > T_ON + 26.0) & (faulted.t < T_ON + 30.0)].mean()   # one period later: up again
+    assert up > 0.1 and down < -0.1 and again > 0.1, (up, down, again)
+    assert abs(diff[faulted.t < T_ON].abs().max()) < 1e-9                        # nothing before the fault
+
+
+def test_retired_camera_shift_still_steps_the_reading():
     nominal, faulted = run(), run("camera_shift")
     a, b = window(nominal, T_ON + 10.0, 400.0), window(faulted, T_ON + 10.0, 400.0)
     assert 0.07 < b.measured_diameter.mean() - a.measured_diameter.mean() < 0.09

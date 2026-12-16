@@ -457,7 +457,9 @@ def code_docs(machine):
             "sigma_px": s("σ", "px", "Pixel noise", "pixels"), "noise_mult": s("m", "n", "Noise health multiplier", "-"),
             "fps": s("f", "s", "Camera samples per second", "1/s"), "dropout": s("p", "drop", "Fraction of frames lost", "-"),
             "take_up_speed": s("v", "t", "Pulling speed from the spool", "mm/s"),
-            "min_speed": s("v", "lost", "Below this pulling speed the camera loses the fiber (fault F9, 0 = never)", "mm/s"),
+            "min_speed": s("v", "lost", "Below this pulling speed the camera loses the fiber (retired fault, 0 = never)", "mm/s"),
+            "wobble": s("A", "w", "Swing of the reading, up and down (fault F9, 0 = none)", "mm"),
+            "wobble_period": s("T", "w", "Period of that swing", "s"),
         },
         "equations": [
             ("px", "round((fiber_diameter + bias) / mm_per_px + noise)", "Diameter seen as a whole number of pixels. No new "

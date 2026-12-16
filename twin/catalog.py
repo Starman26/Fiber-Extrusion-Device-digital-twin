@@ -244,8 +244,9 @@ BLOCKS = [
         "id": "camera", "cls": Camera, "group": "Sensors", "title": "Camera",
         "summary": "Vision pipeline on the Raspberry Pi.",
         "units": {"mm_per_px": "mm/px", "fps": "1/s", "sigma_px": "px", "median_window": "samples", "alpha": "-",
-                  "bias": "mm", "noise_mult": "-", "dropout": "-", "min_speed": "mm/s"},
-        "sources": {"mm_per_px": "firmware", "fps": "assumed", "sigma_px": "assumed", "median_window": "firmware", "alpha": "firmware"},
+                  "bias": "mm", "noise_mult": "-", "dropout": "-", "min_speed": "mm/s", "wobble": "mm", "wobble_period": "s"},
+        "sources": {"mm_per_px": "firmware", "fps": "assumed", "sigma_px": "assumed", "median_window": "firmware", "alpha": "firmware",
+                    "wobble_period": "assumed"},
         "equations": [
             equation("px", [term("+", "round((d + bias) / 0.0174 + noise)", "pixel width", "Spinline")],
                      note="No new sample when a frame is dropped or the take-up speed is below min_speed (health, F9); the last reading is held."),

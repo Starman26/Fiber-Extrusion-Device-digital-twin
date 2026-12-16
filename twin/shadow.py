@@ -495,7 +495,8 @@ def measuring(row):
 
 
 def fiber_watch(row, t):
-    """Sets fiber_broke after NO_FIBER_S without measurement, extrusion_ok after BACK_S with one. Updates row["phase"]."""
+    """Sets fiber_broke after NO_FIBER_S without measurement, extrusion_ok after BACK_S with one (from a break phase, or
+    from a session where no phase was marked yet). Updates row["phase"]. Other phases (waiting) are left to the user."""
     w = watch
     phase = row.get("phase")
     if phase != w["phase"]:
@@ -514,11 +515,11 @@ def fiber_watch(row, t):
             mark_phase("fiber_broke", "auto: no fiber measured for %.0f s" % gone_s)
             emit({"fiber_lost": t, "after_s": round(gone_s, 1)})
             row["phase"] = "fiber_broke"
-    elif phase in BREAK_PHASES and m:
+    elif (phase in BREAK_PHASES or phase == "") and m:
         back_s = t - max(w["missing"] if w["missing"] is not None else w["since"], w["since"])
         if back_s >= BACK_S:
             w["sent"] = t
-            mark_phase(PHASE_OK, "continue after %s (auto)" % phase)
+            mark_phase(PHASE_OK, "continue after %s (auto)" % phase if phase else "auto: fiber measured for %.0f s" % back_s)
             emit({"fiber_back": t})
             row["phase"] = PHASE_OK
 

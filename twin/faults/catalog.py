@@ -8,7 +8,8 @@ Each fault sets block health values in the twin while active ("twin": [(block, h
                  "S" software: the FrED's own software plays it (apps/fred3/python/twin/faults.py EFFECTS on the Pi,
                      or the fault layer to write in the ESP32 firmware)
                  "T" twin only: on screen and in the twin, never induced on the machine
-    physical   the FrED 3.0 GUI can emulate it by software (an EFFECTS entry); for "P" faults this is a rehearsal aid
+    physical   the FrED 3.0 can play it by software (an EFFECTS entry on the Pi; spool_friction and feed_surging only
+               with the fault layer of the ESP32 firmware); for "P" faults this is a rehearsal aid
     signature  the observable signature (shown to people and the evaluator, never to the agents)
     operator   what the person does on the machine, for "P" faults
     mode       how the twin moves the health value: "step" (twin/faults/fault.py also has ramp and saxena)
@@ -32,12 +33,12 @@ FAULTS = {
     # twin at 0.273 mm, nothing measured on a FrED 3.0 yet. "firmware fault layer": to write in the ESP32 firmware
     # (acts after the PID output limit or before the PID; STATUS keeps reporting the controller's command).
     "spool_friction": _fault(
-        "F1", "Winding", "Spooler friction increase (bearing or gearbox drag)", [("motor", "friction", 1.2)], "S", False,
+        "F1", "Winding", "Spooler friction increase (bearing or gearbox drag)", [("motor", "friction", 1.2)], "S", True,
         signature="Spool duty ramps up about 14 points in 20-30 s and stays; speed dips 1-3 rpm for about 20 s, then "
                   "back on the set-point; heater unchanged",
         notes="no physical brake on the machine: the firmware fault layer subtracts a constant from the motor PWM after "
               "its limit (start with 36/255, tune until the duty rises ~14 points), a constant loss like a load torque. "
-              "friction 1.2 assumed. Not emulated by the FrED GUI yet"),
+              "friction 1.2 assumed. Needs the ESP32 firmware with the fault layer (the stock firmware refuses it)"),
     "encoder_fault": _fault(
         "F2", "Winding", "Encoder count loss and read errors",
         [("encoder", "missed_counts", 0.2), ("encoder", "glitch_rate", 0.02)], "S", True,
@@ -70,12 +71,13 @@ FAULTS = {
               "Firmware: add to the reading in PIDTempTask and in the STATUS builder; physical check ~27 kOhm across "
               "the NTC (estimate)"),
     "feed_surging": _fault(
-        "F6", "Extruder", "Feed surging (preform voids, intermittent feeding)", [("stepper", "surge", 1.0)], "S", False,
+        "F6", "Extruder", "Feed surging (preform voids, intermittent feeding)", [("stepper", "surge", 1.0)], "S", True,
         signature="Diameter swings in a 60 s sawtooth of about 0.07 mm, above and below its normal value, with no "
                   "actuator moving; in the first 20 s it only thins",
         notes="feed x0.2 for 20 s then x1.4 for 40 s, repeating (stepper surge_low, surge_high, surge_period: assumed). "
               "Firmware fault layer: same profile on the stepper speed, reported rpm unchanged. A necked rod cannot "
-              "reach this size (about +-0.02 mm) nor be timed against the onset. Not emulated by the FrED GUI yet"),
+              "reach this size (about +-0.02 mm) nor be timed against the onset. Needs the ESP32 firmware with the fault "
+              "layer (the stock firmware refuses it)"),
     "feeder_slip": _fault(
         "F7", "Extruder", "Extruder slip (missed steps)", [("stepper", "step_loss", 0.5)], "S", True,
         signature="Fiber thins about 0.03 mm in 20 s and 0.08 mm in two minutes at constant spool speed; nothing else moves",
@@ -88,12 +90,13 @@ FAULTS = {
         notes="no new reading: the last one is held (the chart must hold it, no gap). On the machine the trace never "
               "stays flat more than ~3.5 s, so a constant value stands out; the twin's own trace is nearly flat until "
               "it has process noise. Dropping 90 % of frames was too weak"),
-    "camera_shift": _fault(
-        "F9", "Measurement", "Camera calibration shift (camera knocked)", [("camera", "bias", 0.08)], "S", True,
-        signature="Diameter reading steps up about 0.06 mm in 4 s and holds +0.08 mm; nothing else moves",
-        notes="replaces the low spool speed fault (an operating limit the operator causes, not an injected fault). "
-              "0.08 mm: a normal trace changes up to 0.03-0.05 mm in 3 s. A knocked camera is a gain error; the "
-              "additive bias equals it at one diameter"),
+    "camera_wobble": _fault(
+        "F9", "Measurement", "Camera reading oscillation (loose camera or lens)", [("camera", "wobble", 0.15)], "S", True,
+        signature="Diameter reading swings about +0.15 / -0.15 mm every 20 s, 10 s up and 10 s down, with square "
+                  "edges; the fiber itself does not change (with the diameter loop on, the spool follows the swing)",
+        notes="replaces camera_shift (a +0.08 mm step, hard to tell from the natural wander) at the user's request "
+              "2026-12-14: a large swing with a constant period. Amplitude 0.15 mm and period 20 s assumed; the "
+              "natural trace never repeats with a fixed period"),
     "fan_failure": _fault(
         "F10", "Cooling", "Cooling fan failure (fan disabled)", [("fans", "efficiency", 0.0)], "S", True,
         signature="Fiber thickens slowly, about 0.03 mm in two minutes from fan 100 %: inside the natural variation",
@@ -116,7 +119,7 @@ FAULTS = {
                         notes="retired: see feeder_slip (F7)", enabled=False),
     "camera_low_speed": _fault("", "Measurement", "Low spool speed disrupting camera readings",
                                [("camera", "min_speed", 12.0)], "P", False,
-                               notes="retired: an operating limit, not an injected fault; see camera_shift (F9)", enabled=False),
+                               notes="retired: an operating limit, not an injected fault; see camera_wobble (F9)", enabled=False),
     "heater_degraded": _fault("", "Thermal", "Heater degraded (60 % power)", [("heater", "efficiency", 0.6)], "S", True,
                               notes="retired: see heater_power_loss (F4); at x0.6 the PID hides it", enabled=False),
     "encoder_missed": _fault("", "Winding", "Encoder missing pulses (20 %)", [("encoder", "missed_counts", 0.2)], "S", True,
@@ -128,7 +131,9 @@ FAULTS = {
     "camera_dropout": _fault("", "Measurement", "Camera dropping frames (60 %)", [("camera", "dropout", 0.6)], "S", True,
                              notes="retired: see camera_degraded (F8)", enabled=False),
     "camera_bias": _fault("", "Measurement", "Camera calibration offset (+0.05 mm)", [("camera", "bias", 0.05)], "S", True,
-                          notes="retired: see camera_shift (F9)", enabled=False),
+                          notes="retired: see camera_wobble (F9)", enabled=False),
+    "camera_shift": _fault("", "Measurement", "Camera calibration shift (+0.08 mm step)", [("camera", "bias", 0.08)], "S", True,
+                           notes="retired 2026-12-14: see camera_wobble (F9)", enabled=False),
     "nozzle_clog": _fault("", "Extruder", "Partial nozzle clog (50 %)", [("nozzle", "clog", 0.5)], "T", False,
                           notes="retired: not in the fault library", enabled=False),
     "belt_slip": _fault("", "Winding", "Belt slip (20 %)", [("spool", "belt_slip", 0.2)], "T", False,

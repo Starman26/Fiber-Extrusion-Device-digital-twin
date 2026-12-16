@@ -4,15 +4,15 @@ import { useEffect, useState } from 'react'
 // Enabled faults of twin/faults/catalog.py: [id, code, group, label, injection, physical]. injection: P physical (a person
 // does it), S software (the FrED plays it), T twin only. physical: the FrED 3.0 GUI can emulate it.
 export const FAULT_FALLBACK = [
-  ['spool_friction', 'F1', 'Winding', 'Spooler friction increase (bearing or gearbox drag)', 'S', false],
+  ['spool_friction', 'F1', 'Winding', 'Spooler friction increase (bearing or gearbox drag)', 'S', true],
   ['encoder_fault', 'F2', 'Winding', 'Encoder count loss and read errors', 'S', true],
   ['supply_sag', 'F3', 'Winding', 'Supply voltage sag (motor and heater)', 'S', true],
   ['heater_power_loss', 'F4', 'Thermal', 'Heater power degradation', 'S', true],
   ['thermistor_drift', 'F5', 'Thermal', 'Thermistor bias (step: connector or leakage fault)', 'S', true],
-  ['feed_surging', 'F6', 'Extruder', 'Feed surging (preform voids, intermittent feeding)', 'S', false],
+  ['feed_surging', 'F6', 'Extruder', 'Feed surging (preform voids, intermittent feeding)', 'S', true],
   ['feeder_slip', 'F7', 'Extruder', 'Extruder slip (missed steps)', 'S', true],
   ['camera_degraded', 'F8', 'Measurement', 'Camera reading frozen (lost detection, lighting, occlusion)', 'S', true],
-  ['camera_shift', 'F9', 'Measurement', 'Camera calibration shift (camera knocked)', 'S', true],
+  ['camera_wobble', 'F9', 'Measurement', 'Camera reading oscillation (loose camera or lens)', 'S', true],
   ['fan_failure', 'F10', 'Cooling', 'Cooling fan failure (fan disabled)', 'S', true],
   ['thermal_runaway', 'F11', 'Thermal', 'Heater driver stuck on; fiber break', 'T', false],
 ].map(([id, code, group, label, injection, physical]) => ({ id, code, group, label, injection, physical, effect: label, twin: [] }))
@@ -28,6 +28,7 @@ const HIDDEN_LABELS = {
   fan_degraded: 'Fan degraded (30 % airflow)',
   camera_dropout: 'Camera dropping frames (60 %)',
   camera_bias: 'Camera calibration offset (+0.05 mm)',
+  camera_shift: 'Camera calibration shift (+0.08 mm step)',
   nozzle_clog: 'Partial nozzle clog (50 %)',
   belt_slip: 'Belt slip (20 %)',
 }

@@ -53,7 +53,7 @@ def test_the_loader_falls_back_to_the_catalog_without_supabase(monkeypatch):
     physical = {f["id"] for f in result["faults"] if f["physical"]}
     assert physical == {fid for fid in ids if catalog.DEFAULT[fid]["physical"]}
     assert physical <= faults_table.physical_ids()
-    assert "spool_friction" not in physical
+    assert "spool_friction" in physical and "thermal_runaway" not in physical
     first = result["faults"][0]
     assert (first["code"], first["injection"], first["operator"]) == ("F1", "S", "")
 
