@@ -105,7 +105,16 @@ number>` (`tools/fred_orion_id.py`; `/etc/machine-id` when there is no serial), 
 only one with a fred3 device, else the only one of this Pi's own; when the Pi only has the bridge's built-in examples
 (`dev`, `basic-bridge`) it creates the profile `fred-<serial>` (the same name as the device) as the window would, and the bridge is started with that profile. It then reads the bridge log (the bridge runs
 with `ORION_LOG_LEVEL=INFO`) and says whether ORION took the id or another bridge already has it. That id is the one to
-pick in the app's Digital Twin tab over MCP. Only `orion login` is needed once on a new Pi. To let ORION open the GUI
+pick in the app's Digital Twin tab over MCP. Only `orion login` is needed once on a new Pi.
+
+**Showing the FrED under an edge in (n) Soul.** The profile `fred-<serial>` above is the Pi's own and is not exposed:
+ORION takes the device (for the user who is logged in), but (n) Soul draws edges only for bridges exposed to the team,
+so no edge shows it. To put the FrED under an edge the team already exposed, set `FRED_ORION_EDGE=<edge>` in
+`fred.env` (its name, display name or lab_id). `fred` then adopts that edge's profile on the Pi (only this Pi's own
+devices in it, as the bridge window does), puts the fred3 device there with the same id and starts that profile, so
+the FrED appears as one more device of the edge and the whole team sees it. When the edge cannot be used (no
+`orion login`, not found, offline) it says why and starts the Pi's own profile, as before. Never both at once: ORION
+refuses one id from two bridges (4409). To let ORION open the GUI
 itself, give the device `gui_command = "/home/<user>/.local/bin/fred gui"` and
 `gui_cwd = "/home/<user>/fred-twin/apps/fred3"`.
 

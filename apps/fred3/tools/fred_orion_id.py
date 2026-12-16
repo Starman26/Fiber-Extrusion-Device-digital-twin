@@ -3,9 +3,15 @@ and the device the Digital Twin follows over MCP. By default it comes from this 
 serial number>, else of /etc/machine-id), so two Pis never register the same id. Run with the bridge's Python
 (tools/fred.sh does).
 
-    python fred_orion_id.py pi                  the id of this Pi
-    python fred_orion_id.py ensure ID [profile] makes the profile's fred3 device use ID (renames it, or adds it)
-    python fred_orion_id.py show [profile]      profile<TAB>id per fred3 device
+    python fred_orion_id.py pi                         the id of this Pi
+    python fred_orion_id.py ensure ID [profile] [edge] makes the profile's fred3 device use ID (renames it, or adds it)
+    python fred_orion_id.py show [profile]             profile<TAB>id per fred3 device
+
+With an edge (FRED_ORION_EDGE in fred.env: the name, display name or lab_id of a bridge your team already exposed in
+(n) Soul) this FrED joins that edge as one more device: the edge's profile is adopted on this Pi (only this Pi's own
+devices in it) and the fred3 device is put there, so the team sees it under that edge. Needs `orion login`. When the
+edge cannot be used (no session, not found, offline) it falls back to the Pi's own profile, as without an edge, and
+says why on stderr. Only one of the two is started: the same id on two bridges is refused by ORION (4409).
 
 Output lines: "ok<TAB>..." or "!<problem>".
 """
@@ -77,6 +83,44 @@ def create_profile(fred_id):
     return lab, conn
 
 
+def warn(text):
+    sys.stderr.write("ORION edge: %s\n" % text)
+
+
+def edge_profile(edge):
+    """The local profile of the exposed bridge (edge) named `edge` (name, display name or lab_id, any case), adopted
+    from the cloud the way the bridge window does it (cloud_bridges.adopt_cloud_bridge). (None, None, why) when it
+    cannot be used."""
+    try:
+        from orion_bridge.credentials import get_access_token
+        from orion_bridge import cloud_bridges
+    except ImportError as exc:
+        return None, None, "this orion-bridge cannot adopt edges (%s); update it" % exc
+    token = get_access_token()
+    if not token:
+        return None, None, "not logged in (run: orion login)"
+    want = edge.strip().lower()
+    bridges = cloud_bridges.list_accessible_bridges(token)
+    if not bridges:
+        return None, None, "no edges visible to this account (offline, or none exposed)"
+    hits = [b for b in bridges
+            if want in {str(b.get(k) or "").strip().lower() for k in ("name", "display_name", "lab_id")}]
+    if not hits:
+        names = ", ".join(sorted(str(b.get("display_name") or b.get("name") or b.get("lab_id")) for b in bridges))
+        return None, None, "no edge %r among yours (%s)" % (edge, names)
+    if len(hits) > 1:
+        labs = ", ".join(str(b.get("lab_id")) for b in hits)
+        return None, None, "%r matches %d edges (lab_id %s): use the lab_id" % (edge, len(hits), labs)
+    bridge = hits[0]
+    if not bridge.get("server_url"):
+        return None, None, "the edge %r has no server URL" % edge
+    try:
+        name, conn, _n, _created = cloud_bridges.adopt_cloud_bridge(token, bridge)
+    except Exception as exc:  # noqa: BLE001
+        return None, None, "could not adopt %r: %s" % (edge, exc)
+    return name, conn, ""
+
+
 def no_profile(name):
     names = ", ".join(sorted(connections.load_connections())) or "none"
     if name:
@@ -85,12 +129,19 @@ def no_profile(name):
             "~/.config/fred3-twin/fred.env, or run orion once to create one" % names)
 
 
-def ensure(new, name=""):
+def ensure(new, name="", edge=""):
     if not VALID.match(new):
         print("!%r is not a valid id: 3-64 letters, digits, - _ . (starting with a letter or digit)" % new)
         return 2
     asked = name
-    name, conn = profile(name)
+    conn = None
+    if edge:
+        name, conn, why = edge_profile(edge)
+        if conn is None:
+            warn("%s; using this Pi's own profile instead" % why)
+            name = asked
+    if conn is None:
+        name, conn = profile(name)
     created = False
     if conn is None and not asked and not [n for n in connections.load_connections() if n not in BUILTIN]:
         name, conn = create_profile(new)
@@ -145,8 +196,8 @@ if __name__ == "__main__":
         print(("ok\t" + got) if got else "!no serial number or machine-id on this computer")
         sys.exit(0 if got else 1)
     if args[0] == "ensure" and len(args) >= 2:
-        sys.exit(ensure(args[1], args[2] if len(args) > 2 else ""))
+        sys.exit(ensure(args[1], args[2] if len(args) > 2 else "", args[3] if len(args) > 3 else ""))
     if args[0] == "show":
         sys.exit(show(args[1] if len(args) > 1 else ""))
-    print("!usage: pi | ensure ID [profile] | show [profile]")
+    print("!usage: pi | ensure ID [profile] [edge] | show [profile]")
     sys.exit(2)

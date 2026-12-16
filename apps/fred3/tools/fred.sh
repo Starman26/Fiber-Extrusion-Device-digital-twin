@@ -14,6 +14,9 @@
 #
 # Settings, optional, in ~/.config/fred3-twin/fred.env (shell syntax) or the environment:
 #   FRED_ORION=0                 never start the bridge
+#   FRED_ORION_EDGE=<edge>       join this edge your team already exposed in (n) Soul (its name, display name or
+#                                lab_id) as one more device; needs `orion login`; when it cannot be used, the Pi's own
+#                                profile below is started instead (never both: one id on two bridges is refused)
 #   FRED_ORION_PROFILE=<name>    the bridge profile to start (orion --list); empty: the default one
 #   FRED_ORION_ID=<id>           use this id instead of the one from the Pi's serial number
 set -eu
@@ -58,7 +61,7 @@ orion_id() {
         got=$(id_tool pi) || { echo "ORION id: ${got#!}" >&2; return 0; }
         want=$(printf '%s' "$got" | cut -f2)
     fi
-    out=$(id_tool ensure "$want" "${FRED_ORION_PROFILE:-}") || { echo "ORION id not set: ${out#!}" >&2; return 0; }
+    out=$(id_tool ensure "$want" "${FRED_ORION_PROFILE:-}" "${FRED_ORION_EDGE:-}") || { echo "ORION id not set: ${out#!}" >&2; return 0; }
     profile=$(printf '%s' "$out" | cut -f2)
     change=$(printf '%s' "$out" | cut -f4)
     [ "$change" = unchanged ] || echo "ORION: fred3 device of profile '$profile' $change" >&2
@@ -137,6 +140,11 @@ case "$CMD" in
     orion)
         ORION=$(orion_cmd)
         [ -n "$ORION" ] || { echo "orion-bridge is not installed" >&2; exit 1; }
+        GOT=$(orion_id)
+        if [ -n "$GOT" ]; then
+            FRED_ORION_PROFILE=$(printf '%s' "$GOT" | cut -f1)
+            echo "ORION id of this FrED: $(printf '%s' "$GOT" | cut -f2) (bridge profile: $FRED_ORION_PROFILE)"
+        fi
         # shellcheck disable=SC2046
         exec "$ORION" $(orion_args)
         ;;
@@ -148,6 +156,6 @@ case "$CMD" in
         echo "ORION id of this FrED: $(printf '%s' "$GOT" | cut -f2) (bridge profile: $(printf '%s' "$GOT" | cut -f1))"
         ;;
     update) exec sh "$HERE/tools/update_pi.sh" "$@" ;;
-    -h|--help|help) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,21p' "$SELF" | sed 's/^# \{0,1\}//' ;;
     *) echo "unknown command: $CMD (fred help)" >&2; exit 2 ;;
 esac
