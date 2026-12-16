@@ -42,11 +42,26 @@ class PacketType:
     SET_MOTOR_PID = 0x15
     SET_DIAMETER_PID = 0x16
     SET_DIAMETER_CONTROL = 0x17
+    SET_FAULT = 0x18  # --- twin --- fault layer of the _twin firmware
 
     STOP_ALL = 0x20
 
     STATUS = 0x30
     FAULT = 0x31
+
+
+# --- twin ---
+import struct
+
+
+def fault_payload(active, heater=1.0, motor=1.0, motor_offset=0, encoder_keep=1.0, encoder_glitch=0.0, temp_offset=0.0,
+                  feed=1.0, fan=1.0, surge_period=0.0, surge_low=1.0, surge_high=1.0, max_s=300.0) -> bytes:
+    """The 22 bytes of PACKET_SET_FAULT (layout in the firmware, handleSetFault)."""
+    k = lambda v, scale: int(round(float(v) * scale))
+    return struct.pack("<BHHBHBHHBHHHH", int(bool(active)), k(heater, 1000), k(motor, 1000), int(motor_offset),
+                       k(encoder_keep, 1000), k(encoder_glitch, 1000), k(temp_offset, 10), k(feed, 1000), k(fan, 100),
+                       int(round(surge_period)), k(surge_low, 1000), k(surge_high, 1000), max(1, int(round(max_s))))
+# --- twin end ---
 
 
 # ---------------------------------------------------------------------------

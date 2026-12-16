@@ -266,7 +266,9 @@ def test_list_faults_matches_the_machine_catalog(mock_dev):
     out = mock_dev(hidden_fields="ig").handle("list_faults", {})
     assert [f["name"] for f in out["faults"]] == [
         "heater_degraded", "thermistor_drift", "feed_slip", "bearing_wear", "encoder_missed",
-        "fan_degraded", "camera_bias", "camera_dropout"]
+        "fan_degraded", "camera_bias", "camera_dropout",
+        "spool_friction", "encoder_fault", "supply_sag", "heater_power_loss", "feed_surging", "feeder_slip",
+        "camera_degraded", "camera_wobble", "fan_failure"]
     assert out["rules"]["max_s"] == 300.0 and out["rules"]["one_at_a_time"] is True
     assert out["active_on_machine"] is None
 

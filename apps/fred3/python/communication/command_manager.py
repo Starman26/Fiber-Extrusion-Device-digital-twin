@@ -1,6 +1,6 @@
 import struct
 
-from .protocol import PacketType
+from .protocol import PacketType, fault_payload
 from .serial_manager import SerialManager
 
 # --- twin --- every command passes through the fault filters and is kept for the session recorder
@@ -261,6 +261,23 @@ class CommandManager:
             PacketType.SET_DIAMETER_CONTROL,
             payload,
         )
+
+    # --- twin --- fault layer of the _twin firmware (PACKET_SET_FAULT). Not a GUI command: python/twin/faults.py only.
+    def set_fault(self, active: bool, heater: float = 1.0, motor: float = 1.0, motor_offset: int = 0,
+                  encoder_keep: float = 1.0, encoder_glitch: float = 0.0, temp_offset: float = 0.0,
+                  feed: float = 1.0, fan: float = 1.0, surge_period: float = 0.0, surge_low: float = 1.0,
+                  surge_high: float = 1.0, max_s: float = 300.0):
+        """
+        Play (active) or clear a fault inside the ESP32. Factors are 0-1 (surge_high 1-2), motor_offset in PWM counts,
+        temp_offset in C (0-20), surge_period and max_s in seconds. The firmware rejects anything out of range.
+        """
+        payload = fault_payload(active, heater, motor, motor_offset, encoder_keep, encoder_glitch, temp_offset,
+                                feed, fan, surge_period, surge_low, surge_high, max_s)
+        return self.serial_manager.send(
+            PacketType.SET_FAULT,
+            payload,
+        )
+    # --- twin end ---
 
     # ------------------------------------------------------------------
     # Safety

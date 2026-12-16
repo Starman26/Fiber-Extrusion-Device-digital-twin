@@ -20,6 +20,8 @@ import time
 import numpy as np
 
 STOCK = os.environ.get("FAKE_STOCK_FIRMWARE") == "1"
+NO_FAULT = {"heater": 1.0, "motor": 1.0, "motor_offset": 0.0, "encoder_keep": 1.0, "encoder_glitch": 0.0, "temp_offset": 0.0,
+            "feed": 1.0, "fan": 1.0, "surge_period": 0.0, "surge_low": 1.0, "surge_high": 1.0}
 
 
 def crc16(data):
@@ -82,6 +84,8 @@ class FakeEsp32:
         self.prev_rpm = 0.0
         self.prev_d = 0.0
         self.heat_out, self.motor_out = 0, 0
+        self.fl, self.fl_on, self.fl_t0, self.fl_max = dict(NO_FAULT), False, 0.0, 0.0   # the firmware's fault layer
+        self.heat_carry = 0.0
         self.seq = 0
         self.running = True
         threading.Thread(target=self._run, daemon=True).start()
@@ -144,12 +148,48 @@ class FakeEsp32:
                 self.i_d = 0.0
         elif t == 0x17 and len(p) == 4:
             self.diameter = u32(0) / 10000.0
+        elif t == 0x18 and not STOCK:
+            if not self._set_fault(p):
+                self._send(0x03, seq, bytes([t, 2]))
+                return
         else:
             self._send(0x03, seq, bytes([t, 1]))
             return
         self._send(0x02, seq, bytes([t]))
 
+    def _set_fault(self, p):
+        """PACKET_SET_FAULT, same layout and limits as the firmware's handleSetFault."""
+        if len(p) != 22:
+            return False
+        if p[0] == 0:
+            self.fl, self.fl_on = dict(NO_FAULT), False
+            return True
+        (heater, motor, offset, keep, glitch, temp, feed, fan, period, low, high, max_s) = struct.unpack_from("<HHBHBHHBHHHH", p, 1)
+        if (heater > 1000 or motor > 1000 or not 500 <= keep <= 1000 or glitch > 250 or temp > 200 or feed > 1000 or fan > 100
+                or (period and not 6 <= period <= 600) or low > 1000 or not 1000 <= high <= 2000 or not 1 <= max_s <= 600):
+            return False
+        self.fl = {"heater": heater / 1000.0, "motor": motor / 1000.0, "motor_offset": float(offset), "encoder_keep": keep / 1000.0,
+                   "encoder_glitch": glitch / 1000.0, "temp_offset": temp / 10.0, "feed": feed / 1000.0, "fan": fan / 100.0,
+                   "surge_period": float(period), "surge_low": low / 1000.0, "surge_high": high / 1000.0}
+        self.fl_t0, self.fl_max, self.fl_on = time.time(), float(max_s), True
+        return True
+
+    def _feed_factor(self, now):
+        fl = self.fl
+        k = fl["feed"]
+        if fl["surge_period"] > 0:
+            k *= fl["surge_low"] if (now - self.fl_t0) % fl["surge_period"] < fl["surge_period"] / 3.0 else fl["surge_high"]
+        return k
+
+    def _rpm_read(self):
+        """What the firmware computes from the encoder: counts dropped, some samples corrupted."""
+        rpm = PLANT.rpm * self.fl["encoder_keep"]
+        if self.fl["encoder_glitch"] and random.random() < self.fl["encoder_glitch"]:
+            rpm *= 1.5 + 2.5 * random.random()
+        return rpm
+
     def _safe(self):
+        self.fl, self.fl_on = dict(NO_FAULT), False
         self.extruder_active = False
         self.fan_duty = self.heat_duty = self.motor_duty = 0
         self.heat_out = self.motor_out = 0
@@ -166,17 +206,21 @@ class FakeEsp32:
             if self.last_rx is not None and now - self.last_rx > 0.5 and not self.fault:
                 self.fault = True
                 self._safe()
+            if self.fl_on and (now - self.fl_t0 > self.fl_max or PLANT.T > 160.0):
+                self.fl, self.fl_on = dict(NO_FAULT), False
+            fl = self.fl
+            self.rpm_read = rpm = self._rpm_read()
             if self.motor_on:
-                e = self.target_rpm - PLANT.rpm
+                e = self.target_rpm - rpm
                 self.i_m += e * 0.01
-                d = (PLANT.rpm - self.prev_rpm) / 0.01
+                d = (rpm - self.prev_rpm) / 0.01
                 kp, ki, kd = self.km
                 self.motor_out = int(min(255, max(0, kp * e + ki * self.i_m - kd * d)))
             else:
                 self.i_m = 0.0
-            self.prev_rpm = PLANT.rpm
+            self.prev_rpm = rpm
             if k % 20 == 0:
-                T = PLANT.T + random.gauss(0, 0.3)
+                T = PLANT.T + random.gauss(0, 0.3) + fl["temp_offset"]
                 self.T_f += 0.3 * (T - self.T_f)
                 if self.temp_on:
                     if self.T_f >= self.target_temp + 10:
@@ -197,19 +241,23 @@ class FakeEsp32:
                 corr = kp * e + ki * self.i_d - kd * (self.diameter - self.prev_d) / 2.0
                 self.prev_d = self.diameter
                 self.target_rpm = min(60.0, max(1.0, 30.0 + corr))
-            fan = self.fan_duty if self.fan_active else 0
-            PLANT.step(dt, self.heat_out, self.motor_out, fan, self.extruder_rpm if self.extruder_active else 0.0)
+            fan = (self.fan_duty if self.fan_active else 0) * fl["fan"]
+            # the fault layer acts after the limits, in closed loop only; the reported outputs stay the commands
+            heat = self.heat_out * fl["heater"] if self.temp_on else self.heat_out
+            motor = max(0.0, self.motor_out * fl["motor"] - fl["motor_offset"]) if self.motor_on else self.motor_out
+            feed = (self.extruder_rpm if self.extruder_active else 0.0) * self._feed_factor(now)
+            PLANT.step(dt, heat, motor, fan, feed)
             if k % 10 == 0 and self.last_rx is not None and not self.fault:
                 self._status()
 
     def _status(self):
-        T = PLANT.T + random.gauss(0, 0.5)
+        T = PLANT.T + random.gauss(0, 0.5) + self.fl["temp_offset"]
         sc = lambda v, s: int(round(v * s)) if v > 0 else 0
-        payload = struct.pack("<IIIIII", sc(self.target_rpm, 1000), sc(PLANT.rpm + random.gauss(0, 0.3), 1000),
+        payload = struct.pack("<IIIIII", sc(self.target_rpm, 1000), sc(getattr(self, "rpm_read", PLANT.rpm) + random.gauss(0, 0.3), 1000),
                               sc(self.diameter, 10000), sc(self.target_d, 10000), sc(T, 100), sc(self.target_temp, 100))
         heat = self.heat_duty if STOCK else self.heat_out
         motor = self.motor_duty if STOCK else self.motor_out
-        flags = (self.extruder_active << 0) | (self.temp_on << 1) | (self.motor_on << 2) | (self.diam_on << 3) | (self.fault << 4)
+        flags = (self.extruder_active << 0) | (self.temp_on << 1) | (self.motor_on << 2) | (self.diam_on << 3) | (self.fault << 4) | (self.fl_on << 5)
         payload += bytes([heat & 0xFF, motor & 0xFF, self.fan_duty & 0xFF, flags])
         self.seq = (self.seq + 1) & 0xFF
         self._send(0x30, self.seq, payload)

@@ -498,12 +498,14 @@ class MockFred3Server:
             events, self.events = self.events, []
             phase = self.phase
 
-        heater_scale = 0.6 if fault == "heater_degraded" else 1.0
+        heater_scale = {"heater_degraded": 0.6, "heater_power_loss": 0.3, "supply_sag": 0.42}.get(fault, 1.0)
         offset = 8.0 if fault == "thermistor_drift" else 0.0
-        feed_scale = 0.7 if fault == "feed_slip" else 1.0
-        spool_scale = 0.65 if fault == "bearing_wear" else 1.0
-        enc = 0.8 if fault == "encoder_missed" else 1.0
-        fan_scale = 0.3 if fault == "fan_degraded" else 1.0
+        feed_scale = {"feed_slip": 0.7, "feeder_slip": 0.5}.get(fault, 1.0)
+        if fault == "feed_surging":
+            feed_scale = 0.2 if time.time() % 60.0 < 20.0 else 1.4
+        spool_scale = 0.65 if fault in ("bearing_wear", "supply_sag", "spool_friction") else 1.0
+        enc = 0.8 if fault in ("encoder_missed", "encoder_fault") else 1.0
+        fan_scale = {"fan_degraded": 0.3, "fan_failure": 0.0, "supply_sag": 0.65}.get(fault, 1.0)
 
         # Heater: feed-forward + proportional on the reading, first-order plant.
         t_sp = sp["target_temperature_C"]
@@ -536,7 +538,9 @@ class MockFred3Server:
         camera: Any = round(self.d + self.rng.gauss(0.0, 0.003), 4) if self.d > 0.01 else ""
         if camera != "" and fault == "camera_bias":
             camera = round(camera + 0.05, 4)
-        if fault == "camera_dropout" and self.rng.random() < 0.6:
+        if camera != "" and fault == "camera_wobble":
+            camera = round(max(0.0, camera + (0.15 if time.time() % 20.0 < 10.0 else -0.15)), 4)
+        if fault == "camera_degraded" or fault == "camera_dropout" and self.rng.random() < 0.6:
             camera = ""
         ig = round(self.d + self.rng.gauss(0.0, 0.002), 4) if self.d > 0.01 else ""
 

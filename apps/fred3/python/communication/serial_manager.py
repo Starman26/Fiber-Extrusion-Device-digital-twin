@@ -80,6 +80,10 @@ class SerialManager(QObject):
         
         self.pending_acks = {}
         self.ack_lock = threading.Lock()
+        # --- twin --- packet types the ESP32 has acknowledged / rejected (tells whether its firmware has the fault layer)
+        self.acked_types = set()
+        self.nacked_types = set()
+        # --- twin end ---
         
         self.data_manager = None
 
@@ -376,6 +380,7 @@ class SerialManager(QObject):
             return
 
         acknowledged_type = packet.payload[0]
+        self.acked_types.add(acknowledged_type)  # --- twin ---
 
         with self.ack_lock:
             pending = self.pending_acks.pop(packet.sequence, None)
@@ -394,6 +399,7 @@ class SerialManager(QObject):
 
         rejected_type = packet.payload[0]
         reason = packet.payload[1]
+        self.nacked_types.add(rejected_type)  # --- twin ---
 
         with self.ack_lock:
             self.pending_acks.pop(packet.sequence, None)
@@ -488,6 +494,10 @@ class SerialManager(QObject):
 
             "communication_fault":
                 bool(flags & (1 << 4)),
+
+            # --- twin --- the firmware's fault layer is playing a fault (always False on the stock firmware)
+            "fault_layer_active":
+                bool(flags & (1 << 5)),
         }
         
         # --------------------------------------------------------------

@@ -255,6 +255,163 @@ void resetPIDStates()
     prev_Diam = Diameter;
 }
 
+///////////////////////////////////////////////////
+///////////////////// FAULT LAYER /////////////////
+///////////////////////////////////////////////////
+// Fault injection for the digital-twin study (PACKET_SET_FAULT). A fault enters where the real one would:
+//   heater / motor power   scaled AFTER the PID output limit (the PID cannot make up for it by asking for more)
+//   motor load             a constant taken from the motor PWM after the limit (like a friction torque)
+//   encoder                counts dropped and samples corrupted BEFORE the speed PID
+//   thermistor             offset added to the reading BEFORE the temperature PID and in STATUS
+//   feed                   stepper speed scaled, steady or surging (low for a third of each period, high for the rest)
+//   fan                    PWM scaled
+// STATUS keeps reporting the controller's own commands (heatDuty, motorDuty, fanDuty, extruder rpm): the operator
+// sees what the controller asked for, not what the fault did. Flag bit 5 of STATUS says a fault is active.
+// Closed loop only for heater and motor; in open loop the Pi scales the duty it sends.
+// The fault ends by itself: clear packet, STOP_ALL, communication loss, its maximum time, or the true (unbiased)
+// temperature passing FAULT_TRUE_TEMP_MAX. With no fault active every output is exactly the stock firmware's.
+volatile bool faultActive = false;
+volatile float faultHeaterScale = 1.0f;     // heater PWM factor, 0..1
+volatile float faultMotorScale = 1.0f;      // motor PWM factor, 0..1
+volatile float faultMotorOffset = 0.0f;     // PWM counts taken from the motor, 0..255
+volatile float faultEncoderKeep = 1.0f;     // fraction of encoder counts kept, 0.5..1
+volatile float faultEncoderGlitch = 0.0f;   // probability that a 10 ms speed sample reads x1.5-x4, 0..0.25
+volatile float faultTempOffset = 0.0f;      // C added to the thermistor reading, 0..20 (never negative: that overheats)
+volatile float faultFeedScale = 1.0f;       // stepper speed factor, 0..1
+volatile float faultFanScale = 1.0f;        // fan PWM factor, 0..1
+volatile float faultSurgePeriod = 0.0f;     // s, 0 = steady feed
+volatile float faultSurgeLow = 1.0f;        // feed factor for the first third of each period, 0..1
+volatile float faultSurgeHigh = 1.0f;       // feed factor for the rest, 1..2
+volatile TickType_t faultStartTick = 0;
+volatile TickType_t faultMaxTicks = 0;
+volatile float trueTemp = 0.0f;             // filtered thermistor reading without the fault offset
+volatile bool fanActive = false;
+float appliedFeedFactor = 1.0f;
+const float FAULT_TRUE_TEMP_MAX = 160.0f;   // C
+const uint16_t FAULT_MAX_S = 600;
+
+float extruderRPMToHz(float rpm);
+
+float faultRandom() // 0..1
+{
+    return (float)(esp_random() >> 8) / 16777216.0f;
+}
+
+float faultFeedFactor()
+{
+    if (!faultActive)
+    {
+        return 1.0f;
+    }
+
+    float k = faultFeedScale;
+
+    if (faultSurgePeriod > 0.0f)
+    {
+        const float elapsed = (float)(xTaskGetTickCount() - faultStartTick) * portTICK_PERIOD_MS / 1000.0f;
+        const float phase = fmodf(elapsed, faultSurgePeriod);
+        k *= (phase < faultSurgePeriod / 3.0f) ? faultSurgeLow : faultSurgeHigh;
+    }
+
+    return k;
+}
+
+// Extruder speed with the fault factor. extruderRPM (reported) is not touched.
+void applyFeedSpeed()
+{
+    if (stepperFeed == nullptr)
+    {
+        return;
+    }
+
+    const float k = faultFeedFactor();
+    appliedFeedFactor = k;
+
+    if (!extruderActive || extruderRPM <= 0.0f)
+    {
+        stepperFeed->stopMove();
+        return;
+    }
+
+    const float speedHz = extruderRPMToHz(extruderRPM);
+
+    if (k == 1.0f)
+    {
+        stepperFeed->setSpeedInHz(speedHz); // stock path (whole Hz)
+        stepperFeed->runBackward(); // extruder direction reversed (was runForward)
+        return;
+    }
+
+    // relative to the speed the stock path really gives (whole Hz), in mHz so that small factors are not rounded away
+    const uint32_t milliHz = (uint32_t)((float)((uint32_t)speedHz) * 1000.0f * k);
+
+    if (milliHz == 0)
+    {
+        stepperFeed->stopMove();
+        return;
+    }
+
+    stepperFeed->setSpeedInMilliHz(milliHz);
+    stepperFeed->runBackward();
+}
+
+void applyFan()
+{
+    float duty = fanActive ? (float)fanDuty : 0.0f;
+
+    if (faultActive)
+    {
+        duty *= faultFanScale;
+    }
+
+    ledcWrite(Fans, (int)duty);
+}
+
+// Back to no fault. Does not touch the outputs: the callers do.
+void resetFault()
+{
+    faultActive = false;
+    faultHeaterScale = 1.0f;
+    faultMotorScale = 1.0f;
+    faultMotorOffset = 0.0f;
+    faultEncoderKeep = 1.0f;
+    faultEncoderGlitch = 0.0f;
+    faultTempOffset = 0.0f;
+    faultFeedScale = 1.0f;
+    faultFanScale = 1.0f;
+    faultSurgePeriod = 0.0f;
+    faultSurgeLow = 1.0f;
+    faultSurgeHigh = 1.0f;
+}
+
+void clearFault()
+{
+    resetFault();
+    applyFeedSpeed();
+    applyFan();
+}
+
+// Called from the communication task every pass: time limit, temperature guard, surging.
+void serviceFault()
+{
+    if (!faultActive)
+    {
+        return;
+    }
+
+    if ((xTaskGetTickCount() - faultStartTick) > faultMaxTicks || trueTemp > FAULT_TRUE_TEMP_MAX)
+    {
+        clearFault();
+        return;
+    }
+
+    if (faultFeedFactor() != appliedFeedFactor)
+    {
+        applyFeedSpeed();
+    }
+}
+
+
 ///////////////////////////////////////////////
 ///////////////////// Tasks ///////////////////
 ///////////////////////////////////////////////
@@ -267,6 +424,8 @@ void PIDTempTask(void *parameter) {
 
   float filteredTemp = 0.0f;
   const float alphaTemp = 0.3f; // Filtro pasabajas para el termistor
+  float trueFilteredTemp = 0.0f; // FAULT LAYER: the reading without the fault offset
+  float heatDither = 0.0f;       // FAULT LAYER: fraction of a PWM count carried to the next cycle
 
   for (;;) {
     
@@ -283,6 +442,14 @@ void PIDTempTask(void *parameter) {
       float ln = log(resistance / RT0);
       float temp_kelvin = 1.0 / ((ln / B) + (1.0 / T0_Therm));
       Temp = temp_kelvin - 273.15;
+    }
+
+    // FAULT LAYER: thermistor bias, before the filter and the PID
+    trueFilteredTemp += alphaTemp * (Temp - trueFilteredTemp);
+    trueTemp = trueFilteredTemp;
+    if (faultActive)
+    {
+        Temp += faultTempOffset;
     }
 
     filteredTemp += alphaTemp * (Temp - filteredTemp); 
@@ -337,7 +504,20 @@ void PIDTempTask(void *parameter) {
     // }
 
   
-    ledcWrite(Heat, (int)output_Temp);
+    // FAULT LAYER: heater power loss after the limit. 15 counts leave no room to scale, so the fraction of a count
+    // is carried over to the next 200 ms cycle (the block's time constant is minutes).
+    if (faultActive && faultHeaterScale < 1.0f)
+    {
+        heatDither += output_Temp * faultHeaterScale;
+        const int counts = (int)heatDither;
+        heatDither -= (float)counts;
+        ledcWrite(Heat, counts);
+    }
+    else
+    {
+        heatDither = 0.0f;
+        ledcWrite(Heat, (int)output_Temp);
+    }
     heatDuty = (uint8_t)output_Temp; // TWIN FIX: STATUS reports the PID output
 
     
@@ -379,6 +559,7 @@ void PIDMotorTask(void *parameter) {
 
   //float filteredRPM = 0.0f;
   const float alphaRPM = 0.2f;
+  float encoderCarry = 0.0f; // FAULT LAYER: fraction of a count carried to the next sample
 
   for (;;) {
 
@@ -393,9 +574,28 @@ void PIDMotorTask(void *parameter) {
     int32_t deltaCount = currentCount - prevCount;
     prevCount = currentCount;
 
+    // FAULT LAYER: encoder count loss, before the speed is computed
+    if (faultActive && faultEncoderKeep < 1.0f)
+    {
+        encoderCarry += (float)deltaCount * faultEncoderKeep;
+        const int32_t kept = (int32_t)encoderCarry;
+        encoderCarry -= (float)kept;
+        deltaCount = kept;
+    }
+    else
+    {
+        encoderCarry = 0.0f;
+    }
+
     rpm = ((float)deltaCount / COUNTS_PER_REV) / PID_DT_Motor * 60.0f;
 
     rpm = fabsf(rpm);
+
+    // FAULT LAYER: read error, this sample reads x1.5-x4 (seen by the PID and by STATUS)
+    if (faultActive && faultEncoderGlitch > 0.0f && faultRandom() < faultEncoderGlitch)
+    {
+        rpm *= 1.5f + 2.5f * faultRandom();
+    }
     //filteredRPM += alphaRPM * (rpm - filteredRPM); //1st order Low Pass Filter
 
     
@@ -441,7 +641,13 @@ void PIDMotorTask(void *parameter) {
 
     output_Motor = constrain(output_Motor, PWM_Motor_MIN, PWM_Motor_MAX);
 
-    ledcWrite(DCMOTOR, output_Motor);
+    // FAULT LAYER: weak drive (factor) and extra load (constant), after the limit
+    float appliedMotor = output_Motor;
+    if (faultActive)
+    {
+        appliedMotor = constrain(output_Motor * faultMotorScale - faultMotorOffset, (float)PWM_Motor_MIN, (float)PWM_Motor_MAX);
+    }
+    ledcWrite(DCMOTOR, appliedMotor);
     motorDuty = (int)output_Motor; // TWIN FIX: STATUS reports the PID output
 
     vTaskDelayUntil(&lastWakeTimeMotor, periodMotor);
@@ -507,6 +713,9 @@ void enterSafeState()
     // --------------------------------------------------------
     // Direct outputs
     // --------------------------------------------------------
+
+    resetFault(); // FAULT LAYER: no fault survives a stop or a communication loss
+    fanActive = false;
 
     ledcWrite(Fans, 0);
     ledcWrite(Heat, 0);
@@ -590,15 +799,9 @@ void handleSetFan(const FredPacket &packet)
     const uint8_t duty = packet.payload[1];
 
     fanDuty = duty;
+    fanActive = active;
 
-    if (active)
-    {
-        ledcWrite(Fans, fanDuty);
-    }
-    else
-    {
-        ledcWrite(Fans, 0);
-    }
+    applyFan(); // FAULT LAYER: stock behaviour when no fault is active
 
     sendAck(packet.sequence, packet.type);
 }
@@ -643,21 +846,7 @@ void handleSetExtruder(const FredPacket &packet)
     extruderRPM = rpm;
     extruderActive = active;
 
-    if (stepperFeed != nullptr)
-    {
-        if (active && rpm > 0.0f)
-        {
-            const float speedHz =
-                extruderRPMToHz(rpm);
-
-            stepperFeed->setSpeedInHz(speedHz);
-            stepperFeed->runBackward(); // extruder direction reversed (was runForward)
-        }
-        else
-        {
-            stepperFeed->stopMove();
-        }
-    }
+    applyFeedSpeed(); // FAULT LAYER: stock behaviour when no fault is active
 
     sendAck(packet.sequence, packet.type);
 }
@@ -908,6 +1097,11 @@ void sendStatus()
             temp_kelvin - 273.15f;
     }
 
+    if (faultActive)
+    {
+        temperature += faultTempOffset; // FAULT LAYER: the operator sees the biased reading
+    }
+
     uint32_t temperatureScaled =
         floatToUInt32(temperature, 100.0f);
 
@@ -982,6 +1176,9 @@ void sendStatus()
 
     if (communicationFault)
         flags |= (1 << 4);
+
+    if (faultActive)
+        flags |= (1 << 5); // FAULT LAYER
 
     payload[27] = flags;
 
@@ -1065,6 +1262,80 @@ void PIDDiameterTask(void *parameter) {
 
     vTaskDelayUntil(&lastWakeTimeDiam, periodDiam);
   }
+}
+
+
+// FAULT LAYER. PACKET_SET_FAULT, 22 bytes, little endian:
+//   [0]      1 = set this fault, 0 = clear (the rest is ignored)
+//   [1..2]   heater power factor x1000        (0..1000)
+//   [3..4]   motor power factor x1000         (0..1000)
+//   [5]      motor PWM counts taken           (0..255)
+//   [6..7]   encoder counts kept x1000        (500..1000)
+//   [8]      encoder read errors per 1000     (0..250)
+//   [9..10]  thermistor offset x10 C          (0..200)
+//   [11..12] feed factor x1000                (0..1000)
+//   [13]     fan factor x100                  (0..100)
+//   [14..15] surge period s                   (0 = steady, else 6..600)
+//   [16..17] surge low factor x1000           (0..1000)
+//   [18..19] surge high factor x1000          (1000..2000)
+//   [20..21] maximum duration s               (1..600)
+// Anything out of range: NACK, nothing changes.
+void handleSetFault(const FredPacket &packet)
+{
+    if (packet.length != 22)
+    {
+        sendNack(packet.sequence, packet.type, NACK_INVALID_PAYLOAD);
+        return;
+    }
+
+    if (packet.payload[0] == 0)
+    {
+        clearFault();
+        sendAck(packet.sequence, packet.type);
+        return;
+    }
+
+    const uint16_t heater = readUInt16LE(&packet.payload[1]);
+    const uint16_t motor = readUInt16LE(&packet.payload[3]);
+    const uint8_t motorOffset = packet.payload[5];
+    const uint16_t encoderKeep = readUInt16LE(&packet.payload[6]);
+    const uint8_t encoderGlitch = packet.payload[8];
+    const uint16_t tempOffset = readUInt16LE(&packet.payload[9]);
+    const uint16_t feed = readUInt16LE(&packet.payload[11]);
+    const uint8_t fan = packet.payload[13];
+    const uint16_t surgePeriod = readUInt16LE(&packet.payload[14]);
+    const uint16_t surgeLow = readUInt16LE(&packet.payload[16]);
+    const uint16_t surgeHigh = readUInt16LE(&packet.payload[18]);
+    const uint16_t maxSeconds = readUInt16LE(&packet.payload[20]);
+
+    if (heater > 1000 || motor > 1000 || encoderKeep < 500 || encoderKeep > 1000 || encoderGlitch > 250 ||
+        tempOffset > 200 || feed > 1000 || fan > 100 || (surgePeriod != 0 && (surgePeriod < 6 || surgePeriod > 600)) ||
+        surgeLow > 1000 || surgeHigh < 1000 || surgeHigh > 2000 || maxSeconds < 1 || maxSeconds > FAULT_MAX_S)
+    {
+        sendNack(packet.sequence, packet.type, NACK_INVALID_PAYLOAD);
+        return;
+    }
+
+    faultActive = false; // the tasks see either the old fault off or the whole new one
+    faultHeaterScale = heater / 1000.0f;
+    faultMotorScale = motor / 1000.0f;
+    faultMotorOffset = (float)motorOffset;
+    faultEncoderKeep = encoderKeep / 1000.0f;
+    faultEncoderGlitch = encoderGlitch / 1000.0f;
+    faultTempOffset = tempOffset / 10.0f;
+    faultFeedScale = feed / 1000.0f;
+    faultFanScale = fan / 100.0f;
+    faultSurgePeriod = (float)surgePeriod;
+    faultSurgeLow = surgeLow / 1000.0f;
+    faultSurgeHigh = surgeHigh / 1000.0f;
+    faultMaxTicks = pdMS_TO_TICKS((uint32_t)maxSeconds * 1000);
+    faultStartTick = xTaskGetTickCount();
+    faultActive = true;
+
+    applyFeedSpeed();
+    applyFan();
+
+    sendAck(packet.sequence, packet.type);
 }
 
 
@@ -1164,6 +1435,11 @@ void CommunicationTask(void *parameter)
                     handleSetDiameterControl(packet);
                 }
 
+                else if (packet.type == PACKET_SET_FAULT)
+                {
+                    handleSetFault(packet); // FAULT LAYER
+                }
+
                 else
                 {
                     sendNack(
@@ -1174,6 +1450,8 @@ void CommunicationTask(void *parameter)
                 }
             }
         }
+
+        serviceFault(); // FAULT LAYER: time limit, temperature guard, feed surging
 
         // -------------------------------------------------
         // Periodic STATUS transmission

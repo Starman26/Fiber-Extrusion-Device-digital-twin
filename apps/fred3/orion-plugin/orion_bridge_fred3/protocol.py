@@ -136,6 +136,54 @@ FAULTS: Dict[str, Dict[str, str]] = {
         "how": "camera width measurement dropped at random",
         "expect": "gaps in the camera diameter; the diameter loop sees stale values",
     },
+    # Fault library F1-F10 of the twin (twin/faults/catalog.py). With the fault layer of the _twin ESP32 firmware they
+    # are played inside the ESP32; with the stock firmware the Pi emulates them, except spool_friction and
+    # feed_surging, which the machine then refuses. thermistor_drift (F5) is above.
+    "spool_friction": {
+        "effect": "spooler PWM minus 36 counts",
+        "how": "constant load taken from the motor PWM after the PID limit (needs the _twin firmware)",
+        "expect": "spooler duty rises while the spooler speed holds its setpoint",
+    },
+    "encoder_fault": {
+        "effect": "spooler encoder counts x0.8 and 2 % of the readings corrupted",
+        "how": "counts dropped before the speed is computed; with the stock firmware only the x0.8",
+        "expect": "reported rpm on target with isolated spikes, spooler duty higher, real spooler faster",
+    },
+    "supply_sag": {
+        "effect": "spooler power x0.65, heater power x0.42, fans x0.65",
+        "how": "outputs scaled after the PID limits; with the stock firmware gains and duties are scaled, not the fans",
+        "expect": "spooler duty rises and the heater duty climbs to its limit at the same time",
+    },
+    "heater_power_loss": {
+        "effect": "heater power x0.3",
+        "how": "heater PWM scaled after the PID limit; with the stock firmware the PID gains are scaled",
+        "expect": "heater duty climbs to its limit, then the temperature falls",
+    },
+    "feed_surging": {
+        "effect": "extruder feed x0.2 for 20 s, x1.4 for 40 s, repeated",
+        "how": "stepper speed changed inside the ESP32 (needs the _twin firmware)",
+        "expect": "fiber diameter swings with a 60 s period around the same mean feed",
+    },
+    "feeder_slip": {
+        "effect": "extruder feed x0.5",
+        "how": "stepper speed scaled; the logged setpoint stays as commanded",
+        "expect": "thinner fiber for the same commanded speeds",
+    },
+    "camera_degraded": {
+        "effect": "all camera frames rejected",
+        "how": "camera width measurement dropped",
+        "expect": "the camera diameter stops updating",
+    },
+    "camera_wobble": {
+        "effect": "camera diameter +0.15 / -0.15 mm, 20 s period",
+        "how": "square wave added to the camera width measurement",
+        "expect": "camera diameter swings with a constant period while the fiber does not change",
+    },
+    "fan_failure": {
+        "effect": "fans stopped",
+        "how": "fan PWM set to 0; the logged duty stays as commanded",
+        "expect": "less cooling of the fiber; small change of the diameter",
+    },
 }
 
 # ── Rows ──────────────────────────────────────────────────────────────────────

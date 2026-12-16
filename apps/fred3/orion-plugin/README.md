@@ -155,7 +155,9 @@ redondea la temperatura y el ventilador a enteros y el resto a 0.01; la respuest
 aplicado difiere de lo pedido. Un setpoint solo actúa si su lazo está corriendo: si no, la respuesta lleva un aviso.
 
 Fallas disponibles: `heater_degraded`, `thermistor_drift`, `feed_slip`, `bearing_wear`, `encoder_missed`,
-`fan_degraded`, `camera_bias`, `camera_dropout`. Una falla termina cuando pasa `max_s`, con `clear_fault` o
+`fan_degraded`, `camera_bias`, `camera_dropout`, y desde 0.5.2 las de la biblioteca F1-F10: `spool_friction`,
+`encoder_fault`, `supply_sag`, `heater_power_loss`, `feed_surging`, `feeder_slip`, `camera_degraded`, `camera_wobble`,
+`fan_failure` (`spool_friction` y `feed_surging` necesitan el firmware `_twin` del ESP32). Una falla termina cuando pasa `max_s`, con `clear_fault` o
 `emergency_stop`, si el operador desmarca la casilla, si el bridge pierde la conexión o si la temperatura real supera
 160 °C. El plugin envía `{"ping": 1}` cada 2 s (la máquina borra la falla tras 6 s sin heartbeat) y **nunca** reinyecta
 una falla después de reconectar. Con `hidden_fields=ig`, `get_status` muestra por qué terminó la última (`last_fault_ended`).

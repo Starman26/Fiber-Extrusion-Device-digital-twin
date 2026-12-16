@@ -28,6 +28,7 @@ enum PacketType : uint8_t
     PACKET_SET_MOTOR_PID      = 0x15,
     PACKET_SET_DIAMETER_PID   = 0x16,
     PACKET_SET_DIAMETER_CONTROL = 0x17,
+    PACKET_SET_FAULT          = 0x18, // fault layer of the _twin firmware (digital-twin study)
 
     PACKET_STOP_ALL           = 0x20,
 

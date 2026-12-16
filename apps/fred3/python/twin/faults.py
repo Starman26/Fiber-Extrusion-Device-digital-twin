@@ -20,9 +20,19 @@ commands it sends (hooks.COMMAND_FILTERS), the STATUS it receives (hooks.STATUS_
                                             and bearing_wear do it: gains in closed loop)
     feeder_slip       feed x0.5             fault library F7
     camera_degraded   no new reading        fault library F8: every frame dropped, the last reading is held
-    camera_shift      camera +0.08 mm       fault library F9
+    camera_wobble     camera +-0.15 mm, 20 s  fault library F9: the width measurement swings up 10 s, down 10 s
+    camera_shift      camera +0.08 mm       retired (was F9)
     fan_failure       fan off               fault library F10
-F1 spool_friction and F6 feed_surging need the firmware fault layer (not written): no effect here.
+    spool_friction    spool load            fault library F1, firmware fault layer only
+    feed_surging      feed x0.2 / x1.4      fault library F6, firmware fault layer only
+
+Firmware fault layer (EduFrED_V3.0_ESP32_twin, PACKET_SET_FAULT): when the ESP32 acknowledges that packet, the faults of
+FIRMWARE are played inside the ESP32, where the real fault would enter: power scaled after the PID output limit, encoder
+and thermistor corrupted before the PID, stepper speed scaled or surging, fan PWM scaled. STATUS then already carries
+the controller's own commands and the biased reading, so this module changes nothing on the way (only the open-loop
+duties, which the firmware layer leaves alone). With the stock firmware (the packet is rejected) the faults fall back
+to the Pi-side emulation above, and spool_friction and feed_surging are refused. TWIN_FAULT_FIRMWARE=0 forces the
+Pi-side emulation.
 nozzle_clog and belt_slip exist only in the twin. The fault library (twin/faults/catalog.py) marks heater_degraded, bearing_wear,
 encoder_missed, fan_degraded, feed_slip, camera_dropout and camera_bias as retired; they stay here so the ORION plugin and old runs keep working.
 
@@ -73,10 +83,28 @@ EFFECTS = {
     "feeder_slip": {"feed_scale": 0.5},
     "camera_degraded": {"camera_dropout": 1.0},
     "camera_shift": {"camera_bias": 0.08},
+    "camera_wobble": {"camera_wobble": 0.15, "camera_wobble_period": 20.0},
     "fan_failure": {"fan_scale": 0.0},
+    "spool_friction": {},   # firmware fault layer only
+    "feed_surging": {},     # firmware fault layer only
 }
 
-_current = {"kind": "", "effect": {}}
+# Played inside the ESP32 when its firmware has the fault layer: arguments of CommandManager.set_fault.
+# Values: twin/faults/catalog.py and outputs/fault_audit/fault_options.md (assumed until measured on the machine).
+FIRMWARE = {
+    "spool_friction": {"motor_offset": 36},                                  # F1: ~14 points of duty, tune on the machine
+    "encoder_fault": {"encoder_keep": 0.8, "encoder_glitch": 0.02},          # F2
+    "supply_sag": {"motor": 0.65, "heater": 0.42, "fan": 0.65},              # F3: bus at 65 %, heater by V squared
+    "heater_power_loss": {"heater": 0.3},                                    # F4
+    "thermistor_drift": {"temp_offset": 8.0},                                # F5
+    "feed_surging": {"surge_period": 60.0, "surge_low": 0.2, "surge_high": 1.4},   # F6
+    "feeder_slip": {"feed": 0.5},                                            # F7
+    "fan_failure": {"fan": 0.0},                                             # F10
+}
+USE_FIRMWARE = os.environ.get("TWIN_FAULT_FIRMWARE", "1") != "0"
+SET_FAULT_TYPE = 0x18
+
+_current = {"kind": "", "effect": {}, "firmware": None, "since": 0.0}   # firmware: the FIRMWARE entry while the ESP32 plays the fault
 
 
 def _eff(name, default):
@@ -96,6 +124,13 @@ def command_filter(name, kw):
     if not _current["kind"]:
         return kw
     kw = dict(kw)
+    fw = _current["firmware"]
+    if fw is not None:                 # the ESP32 plays it in closed loop; open-loop duties are scaled here
+        if name == "set_heater":
+            kw["duty"] = _u8(kw["duty"] * fw.get("heater", 1.0))
+        elif name == "set_spooler":
+            kw["duty"] = _u8(kw["duty"] * fw.get("motor", 1.0) - fw.get("motor_offset", 0))
+        return kw
     heat, spool, enc = _eff("heater_scale", 1.0), _eff("spool_pwm_scale", 1.0), _eff("encoder_scale", 1.0)
     if name == "set_heater":
         kw["duty"] = _u8(kw["duty"] * heat)
@@ -119,6 +154,14 @@ def command_filter(name, kw):
 
 def status_filter(st):
     if not _current["kind"]:
+        return st
+    fw = _current["firmware"]
+    if fw is not None:                 # STATUS already holds the commands; only the open-loop duties were scaled here
+        heat, spool, load = fw.get("heater", 1.0), fw.get("motor", 1.0), fw.get("motor_offset", 0)
+        if not st.get("temperature_control_active") and 0.0 < heat < 1.0:
+            st["heat_duty"] = _u8(st["heat_duty"] / heat)
+        if not st.get("motor_control_active") and st["motor_duty"] > 0 and spool > 0.0 and (spool < 1.0 or load):
+            st["motor_duty"] = _u8((st["motor_duty"] + load) / spool)
         return st
     off = _eff("temp_offset", 0.0)
     if off:
@@ -144,7 +187,11 @@ def camera_hook(raw_mm, usable):
         return raw_mm, usable
     if random.random() < _eff("camera_dropout", 0.0):
         return float("nan"), False
-    return raw_mm + _eff("camera_bias", 0.0), usable
+    swing = _eff("camera_wobble", 0.0)
+    if swing:      # up for the first half of each period, down for the second, counted from the start of the fault
+        period = _eff("camera_wobble_period", 20.0)
+        swing = swing if ((time.time() - _current["since"]) % period) < period / 2.0 else -swing
+    return max(0.0, raw_mm + _eff("camera_bias", 0.0) + swing), usable
 
 
 def current():
@@ -187,13 +234,65 @@ class PhysicalFaults(QObject):
         if not self.enabled:
             self.clear("injection turned off")
 
+    def _commands(self):
+        page = getattr(self.window, "main_page", None)
+        return getattr(page, "command_manager", None)
+
+    def firmware_layer(self):
+        """True when the ESP32 firmware has the fault layer: it acknowledges a clear packet (asked once per connection)."""
+        if not USE_FIRMWARE:
+            return False
+        commands, serial = self._commands(), hooks.STATE.serial
+        if commands is None or serial is None or not hasattr(serial, "acked_types"):
+            return False
+        if SET_FAULT_TYPE in serial.acked_types:
+            return True
+        if SET_FAULT_TYPE in serial.nacked_types:
+            return False
+        try:
+            commands.set_fault(False)
+        except Exception as exc:
+            print("[twin_faults] fault layer not asked: %s" % exc)
+            return False
+        deadline = time.time() + 0.8
+        while time.time() < deadline:
+            if SET_FAULT_TYPE in serial.acked_types:
+                print("[twin_faults] ESP32 firmware has the fault layer")
+                return True
+            if SET_FAULT_TYPE in serial.nacked_types:
+                print("[twin_faults] stock ESP32 firmware: faults are emulated from the Pi")
+                return False
+            time.sleep(0.02)
+        return False
+
+    def _firmware_send(self, spec, max_s=0.0):
+        """Set (spec) or clear (None) the fault inside the ESP32."""
+        commands = self._commands()
+        if commands is None:
+            return
+        try:
+            if spec is None:
+                commands.set_fault(False)
+            else:
+                commands.set_fault(True, max_s=min(max(max_s, 1.0), 600.0), **spec)
+        except Exception as exc:
+            print("[twin_faults] fault packet not sent: %s" % exc)
+
     def _set(self, kind, reason=""):
+        spec = FIRMWARE.get(kind) if kind else None
+        if spec is not None and not self.firmware_layer():
+            spec = None
         with self.lock:
             old = _current["kind"]
             if kind == old:
                 return
+            was_firmware = _current["firmware"] is not None
             _current["kind"] = kind
-            _current["effect"] = dict(EFFECTS.get(kind, {}))
+            _current["since"] = time.time()
+            _current["effect"] = {} if spec is not None else dict(EFFECTS.get(kind, {}))
+            _current["firmware"] = dict(spec) if spec is not None else None
+        if was_firmware or spec is not None:
+            self._firmware_send(spec, self.until - time.time() + 5.0)   # the Pi's own limit ends it first
         if self.recorder is not None:
             self.recorder.fault = kind
             if old:
@@ -221,7 +320,7 @@ class PhysicalFaults(QObject):
 
     def _safety(self, st):
         if _current["kind"] and hooks.STATE.raw is not None:
-            true_t = hooks.STATE.raw.get("temperature", 0.0)
+            true_t = hooks.STATE.raw.get("temperature", 0.0) - (_current["firmware"] or {}).get("temp_offset", 0.0)
             if true_t > T_MAX:
                 threading.Thread(target=self.clear, args=("over temperature %.0f C" % true_t,), daemon=True).start()
         return st
@@ -242,6 +341,10 @@ class PhysicalFaults(QObject):
             return
         if kind not in EFFECTS:
             reply({"refused": "%s cannot be injected on the machine (twin only)" % kind, "id": req_id})
+            return
+        if not EFFECTS[kind] and not (kind in FIRMWARE and self.firmware_layer()):
+            reply({"refused": "%s needs the ESP32 firmware with the fault layer (EduFrED_V3.0_ESP32_twin)" % kind,
+                   "id": req_id})
             return
         try:
             max_s = min(float(max_s or MAX_S), MAX_S)
