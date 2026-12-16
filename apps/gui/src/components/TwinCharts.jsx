@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { chartChanges } from '../chartChange.js'
 import LineChart from './LineChart.jsx'
 import { CodeIcon } from './CodeEditor.jsx'
 import { buildPanels, inView, isShadowed, specProblem, withChanges } from '../chartSpec.js'
@@ -250,9 +251,13 @@ export function ChartsWanted({ file }) {
   )
 }
 
-function Section({ title, open, onToggle, extra = null, draw = false, children }) {
+// While a failure is on, a chart that changed since it started is tinted red, stronger the more it changed (chartChange.js)
+const changeMark = (amount) => (amount ? { className: ' fault-change', style: { '--fault-change': amount.toFixed(2) } } : { className: '', style: undefined })
+
+function Section({ title, open, onToggle, extra = null, draw = false, change = 0, children }) {
+  const mark = changeMark(change)
   return (
-    <section className={`playback-section${draw ? ' playback-draw' : ''}${open ? '' : ' collapsed'}`} data-section={title}>
+    <section className={`playback-section${draw ? ' playback-draw' : ''}${open ? '' : ' collapsed'}${mark.className}`} style={mark.style} data-section={title}>
       <div className="playback-analysis-row">
         <SectionTitle open={open} onToggle={onToggle}>{title}</SectionTitle>
         {extra}
@@ -264,7 +269,7 @@ function Section({ title, open, onToggle, extra = null, draw = false, children }
 
 // One row of the dashboard. A lone chart that the panel replaces by its own plot in some views (the heat map) takes
 // the full width; the others share a row.
-function ChartSection({ section, shown, view, empty, plot, extra, r, viewRange }) {
+function ChartSection({ section, shown, view, empty, plot, extra, r, viewRange, changes = {} }) {
   const { t, idx, jumpTo, onTarget, setOnTarget } = r
   const [open, setOpen] = useState(true)
   const ref = useRef(null)
@@ -285,18 +290,23 @@ function ChartSection({ section, shown, view, empty, plot, extra, r, viewRange }
   else {
     body = (
       <div className="playback-row" ref={ref}>
-        {section.charts.map((chart) => ((shown[chart.title] || empty) ? <div className="playback-line" key={chart.title}>{panel(chart)}</div> : null))}
+        {section.charts.map((chart) => {
+          if (!(shown[chart.title] || empty)) return null
+          const mark = changeMark(changes[chart.title])
+          return <div className={`playback-line${mark.className}`} style={mark.style} key={chart.title}>{panel(chart)}</div>
+        })}
       </div>
     )
   }
   return (
-    <Section title={section.title} open={open} onToggle={() => setOpen((value) => !value)} extra={extra} draw={!wide}>
+    <Section title={section.title} open={open} onToggle={() => setOpen((value) => !value)} extra={extra} draw={!wide}
+      change={wide ? changes[section.charts[0].title] : 0}>
       {body}
     </Section>
   )
 }
 
-export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot = null, view: picked = 'twin', onView, hideSwitch = false, onCode = null, codeOpen = false, notice = '' }) {
+export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot = null, view: picked = 'twin', onView, hideSwitch = false, onCode = null, codeOpen = false, notice = '', faultSince = null }) {
   const { panels, shadowed, spec } = r
   // a project whose charts declare no Failure view shows its Compare charts there
   const view = picked === 'failure' && !spec?.views?.some((item) => item.id === 'failure') ? 'compare' : picked
@@ -306,6 +316,7 @@ export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot
     return series.length ? [panel.title, { ...panel, series }] : null
   }).filter(Boolean)), [panels, view])
   const empty = panels.length === 0
+  const changes = useMemo(() => chartChanges(r.t, shown, faultSince), [r.t, shown, faultSince])
   const tempPlot = view === 'twin'
     ? (twinHeatPlot || (shadowed ? null : heatPlot))
     : view === 'real'
@@ -326,7 +337,7 @@ export default function TwinCharts({ r, viewRange, heatPlot = null, twinHeatPlot
       )}
       {(spec?.sections || []).map((section, i) => (
         <ChartSection key={section.title} section={section} shown={shown} view={view} empty={empty} plot={tempPlot}
-          extra={i === 0 ? tools : null} r={r} viewRange={viewRange} />
+          extra={i === 0 ? tools : null} r={r} viewRange={viewRange} changes={changes} />
       ))}
       {picked === 'failure' && r.series && (
         <FailureTable t={r.t} series={r.series} shadowed={shadowed} onRow={(row) => r.jumpTo(row.t0)} />

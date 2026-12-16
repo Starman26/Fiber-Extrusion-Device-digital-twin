@@ -15,7 +15,7 @@ import { uploadRunClips } from '../clipUpload.js'
 import { faultLabel, useFaults } from '../faults.js'
 import { fetchTwinVersion } from '../twinVersion.js'
 import { LIVE_ROWS, liveStore } from '../liveStore.js'
-import { shareEnd, shareTap, useShare } from '../share.js'
+import { gameBoard, gameProgress, shareEnd, shareTap, useShare } from '../share.js'
 import FailureQuiz, { AnswerList } from './FailureQuiz.jsx'
 import { scrubData } from '../viewOnly.js'
 import { TwinVersionBadge } from './TwinVersion.jsx'
@@ -1050,7 +1050,7 @@ function TwinReadout({ data, idx, fred = false }) {
   )
 }
 
-export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null, onFredOn = () => {}, onRunning = () => {}, watch = null, tester = false }) {
+export default function PlaybackTwin({ view: chartView = 'twin', onView: setChartView = () => {}, barSlot = null, codeSlot = null, rangeSlot = null, onFredOn = () => {}, onRunning = () => {}, onGame = null, watch = null, tester = false }) {
   // watch: the feed of a shared session (share.js). The run comes from the host and nothing here can change it.
   // tester: this computer's own run shown as a viewer would see it (no controls, nothing that names the failure),
   // to hand the screen to someone; the run goes on underneath and comes back as it is when the mode is left.
@@ -1172,6 +1172,11 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
   const activeFault = faultQueue.find((f) => f.status === 'active') || null
   const alarm = watch ? watchAlarm : tester && activeFault ? { id: activeFault.id } : null
   const alarmKey = alarm ? `${rawData?.id ?? ''}:${alarm.id}` : ''
+  // When the failure started, on the clock of the data: the charts that changed since then are tinted red.
+  // A viewer of a shared session is not told when, so it counts from the moment its alarm came.
+  const [watchSince, setWatchSince] = useState(null)
+  useEffect(() => { setWatchSince(watchAlarm ? rawData?.t?.[rawData.t.length - 1] ?? null : null) }, [watchAlarm?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const faultSince = Number.isFinite(activeFault?.start_t) ? activeFault.start_t : (watch && watchAlarm ? watchSince : null)
   const noteAction = (action) => {
     const q = quiz.current
     if (q && !q.done) q.actions.push({ t_ms: Date.now() - q.t0, action })
@@ -1189,8 +1194,38 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
     const record = { fault_id: alarm.id, answer: kind, response_ms: Date.now() - q.t0, actions: q.actions, answered_at: new Date().toISOString() }
     setMyAnswers((current) => ({ ...current, [alarmKey]: { answer: kind, ms: record.response_ms } }))
     if (watch) watch.answer(record)
-    else setTesterAnswers((list) => [...list, { ...record, who: 'Tester', run: rawData?.id ?? '', truth: activeFault?.kind ?? null, correct: kind === activeFault?.kind }])
+    else {
+      setTesterAnswers((list) => [...list, { ...record, who: 'Tester', run: rawData?.id ?? '', truth: activeFault?.kind ?? null, correct: kind === activeFault?.kind }])
+      endFault(alarm.id) // answered: the failure ends and the process goes back to normal (a shared session keeps it on for the other viewers)
+    }
   }
+  // The quiz around the pane (GameFrame): failures over out of all, and the ranking. A viewer gets it from the host;
+  // the Tester view counts its own queue and answers.
+  const [watchGame, setWatchGame] = useState(null)
+  // Seconds left to answer: the failure ends at end_t on the run's clock (the host's, for a viewer)
+  const endT = watch ? watchAlarm?.end_t : activeFault?.end_t
+  const runT = rawData?.t?.length ? rawData.t[rawData.t.length - 1] : null
+  const left = alarm && Number.isFinite(endT) && Number.isFinite(runT) ? Math.max(0, Math.ceil(endT - runT)) : null
+  const game = useMemo(() => {
+    if (watch) {
+      const board = (watchGame?.board || []).map((b) => ({ ...b, me: b.id === watch.me }))
+      return { progress: watchGame?.progress || { done: 0, total: 0 }, current: alarm ? watchGame?.current || null : null, board, alarm: Boolean(alarm), answered: Boolean(myAnswers[alarmKey]), left }
+    }
+    if (!tester) return null
+    const answers = testerAnswers.map((a) => ({ ...a, participant: 'tester' }))
+    const answered = Boolean(myAnswers[alarmKey])
+    const board = gameBoard(answers, [['tester', 'Tester']], (a) => a.fault_id === activeFault?.id && a.run === (rawData?.id ?? '')).map((b) => ({ ...b, me: true, now: Boolean(alarm) && answered }))
+    return { progress: gameProgress(faultQueue), current: alarm ? { answered: answered ? 1 : 0, players: 1 } : null, board, alarm: Boolean(alarm), answered, left }
+  }, [left, watch, watchGame, tester, testerAnswers, faultQueue, activeFault?.id, rawData?.id, alarm?.id, myAnswers, alarmKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Host of a shared session: once every viewer here has answered the failure on now, it ends
+  useEffect(() => {
+    const all = share.allAnswered
+    if (viewOnly || !all || !activeFault || all.id !== activeFault.id) return
+    endFault(activeFault.id)
+    setFaultNote({ ok: true, text: `Everyone answered: ${faultLabel(activeFault.kind)} ended.` })
+  }, [share.allAnswered]) // eslint-disable-line react-hooks/exhaustive-deps
+  const gameKey = JSON.stringify(game)
+  useEffect(() => { onGame?.(game) }, [gameKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const lastFeed = useRef(0.2)
   const idxRef = useRef(0)
   const nRef = useRef(0)
@@ -1371,6 +1406,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
         return
       }
       if (msg.row) { live.store?.push(msg); cam.current.take(msg); return }
+      if (msg.game) { setWatchGame(msg.game); return }
       if (msg.alarm !== undefined) { setWatchAlarm(msg.alarm); return }
       if (cam.current.take(msg)) return
       if (msg.end) { if (live.store?.t.length) flush({ live: false }); setWatchAlarm(null); setRunning(false) }
@@ -1604,6 +1640,7 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
         <ChartFocus board="twin" focus={chartCode ? chartFocus : null} />
         <TwinCharts
           r={r}
+          faultSince={faultSince}
           view={chartView}
           onView={setChartView}
           hideSwitch
@@ -1818,11 +1855,11 @@ export default function PlaybackTwin({ view: chartView = 'twin', onView: setChar
           </Block>
             </div>
           )}
-          <div className="side-foot" ref={setFoot} style={dockHeight ? { minHeight: dockHeight } : undefined}>
+          {/* Whoever only watches has nothing here (no connect, no saved runs): the foot goes unless there is an error to read */}
+          <div className="side-foot" ref={setFoot} style={viewOnly && !error && !saveNote ? { display: 'none' } : dockHeight ? { minHeight: dockHeight } : undefined}>
             {error && <p className="refresh-error">{error}</p>}
             {saveNote && !error && <p className="gui-label twin-save-note">{saveNote}</p>}
             {!viewOnly && !fredOn && !running && <UnsavedRuns onSave={setSaveAsk} refresh={saveNote} />}
-            {viewOnly && <p className="gui-label">{watch ? 'View only: the host runs this session.' : 'Tester view: view only.'}</p>}
             {!viewOnly && !fredOn && (
               <div className="view-tabs side-via" role="tablist" aria-label="How to reach the FrED">
                 {[['ip', 'IP', 'Straight to the Raspberry Pi of the FrED on this network (or a session CSV): watch and control'],

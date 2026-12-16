@@ -8,7 +8,9 @@ import { HIDDEN } from './viewOnly.js'
 //   host → viewers   head {run, machine, groups, t_end, fred, charts} · rows {run, rows: [{t, row}]} · end {run} · closed
 //                    frame {run, frame} · camera {run, cam, camera}   (cameras of the FrED, FRAME_MS apart per camera)
 //                    snap {head, ended, cams} · snap_rows {run, rows} · snap_end {run}   (the run so far, for who joins late)
-//                    alarm {run, alarm: {id} | null}   (a failure started or ended; never which one)
+//                    alarm {run, alarm: {id, end_t} | null}   (a failure started or ended, and when it ends on the run's clock; never which one)
+//                    game {progress: {done, total}, current: {answered, players} | null, board: [{id, name, points, right, answered, now}]}   (the quiz: how many
+//                    failures of the run are over, and the ranking; points only count once their failure has ended)
 //   viewer → host    hello · answer {id, name, fault_id, answer, response_ms, actions, answered_at}
 // Presence on the same channel: the host is {host: true}, a viewer is {id, name}.
 
@@ -70,14 +72,16 @@ const host = {
   cams: {},        // camera → streaming or not, as last told by the twin
   frameAt: {},     // camera → when its last frame went out
   snapping: false,
-  alarm: null,     // {id, kind} of the failure active now
+  alarm: null,     // {id, kind, end_t} of the failure active now
   kinds: {},       // fault id → kind, of this run: answers are graded here, the viewers never get it
   timer: null, snapTimer: null,
   known: new Map(), // viewers on the channel now: id → name
+  names: new Map(), // every viewer of the session: id → the name shown (two viewers never share one)
   peak: 0,
+  progress: { done: 0, total: 0 }, // failures of the run: ended / queued in all (cancelled ones do not count)
 }
 
-let shown = { code: '', viewers: [], answers: [], busy: false, error: '', note: '' }
+let shown = { code: '', viewers: [], answers: [], busy: false, error: '', note: '', allAnswered: null }
 const listeners = new Set()
 const show = (patch) => { shown = { ...shown, ...patch }; listeners.forEach((listener) => listener()) }
 const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener) }
@@ -121,16 +125,22 @@ export function shareTap(msg, info = {}) {
     host.frameAt = {}
     host.alarm = null
     host.kinds = {}
+    host.progress = { done: 0, total: 0 }
     send('head', host.head)
+    sendGame()
     return
   }
   if (Array.isArray(msg.faults)) {
     for (const f of msg.faults) host.kinds[f.id] = f.kind
+    const progress = gameProgress(msg.faults)
+    const moved = progress.done !== host.progress.done || progress.total !== host.progress.total
+    host.progress = progress
     const active = msg.faults.find((f) => f.status === 'active') || null
     if ((active?.id ?? null) !== (host.alarm?.id ?? null)) {
-      host.alarm = active ? { id: active.id, kind: active.kind } : null
-      if (host.head) send('alarm', { run: host.head.run, alarm: active ? { id: active.id } : null })
-    }
+      host.alarm = active ? { id: active.id, kind: active.kind, end_t: Number.isFinite(active.end_t) ? active.end_t : null } : null
+      if (host.head) send('alarm', { run: host.head.run, alarm: active ? { id: active.id, end_t: host.alarm.end_t } : null })
+      sendGame()
+    } else if (moved) sendGame()
     return
   }
   if (msg.frame) {
@@ -167,6 +177,55 @@ export function shareEnd() {
   sendRows()
   if (host.alarm) { host.alarm = null; send('alarm', { run: host.head.run, alarm: null }) }
   send('end', { run: host.head.run })
+  sendGame()
+}
+
+// ---- the quiz: progress and ranking ----
+
+/** {done, total} of a run's failure queue: cancelled ones are not part of the game. */
+export function gameProgress(faults = []) {
+  const counted = faults.filter((f) => f.status !== 'cancelled')
+  return { done: counted.filter((f) => f.status === 'done').length, total: counted.length }
+}
+
+/** A right answer is worth 100, plus up to 50 for speed (one point less every 2 s after the alarm). */
+export const answerPoints = (a) => (a.correct ? 100 + Math.max(0, 50 - Math.floor((a.response_ms || 0) / 2000)) : 0)
+
+/**
+ * The ranking: everyone here or who answered, most points first. An answer counts only once its failure is over
+ * (pending), so the board never tells the others whether the answer to the failure on now was right.
+ */
+export function gameBoard(answers, people = [], pending = () => false) {
+  const rows = new Map()
+  const row = (id, name) => {
+    if (!rows.has(id)) rows.set(id, { id, name, points: 0, right: 0, answered: 0 })
+    return rows.get(id)
+  }
+  for (const [id, name] of people) row(id, name)
+  for (const a of answers) {
+    if (pending(a)) continue
+    const r = row(a.participant, a.who)
+    r.answered += 1
+    if (a.correct) r.right += 1
+    r.points += answerPoints(a)
+  }
+  return [...rows.values()].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name))
+}
+
+// current: while a failure is on, how many of the players here now have answered it. When all of them have,
+// shown.allAnswered names it and the host's twin ends it (PlaybackTwin).
+function sendGame() {
+  if (!host.channel) return
+  const run = host.head?.run
+  const pending = (a) => a.run === run && host.alarm && a.fault_id === host.alarm.id
+  const done = new Set(shown.answers.filter(pending).map((a) => a.participant))
+  const players = [...host.known.keys()]
+  const current = host.alarm ? { answered: players.filter((id) => done.has(id)).length, players: players.length } : null
+  if (current && current.players && current.answered === current.players && (shown.allAnswered?.id !== host.alarm.id || shown.allAnswered?.run !== run)) {
+    show({ allAnswered: { run, id: host.alarm.id } })
+  }
+  const board = gameBoard(shown.answers, host.known, pending).slice(0, 20).map((b) => ({ ...b, now: done.has(b.id) }))
+  send('game', { progress: host.progress, current, board })
 }
 
 // A viewer's answer: graded here with the failure that was really on, shown to the host and kept in session_responses
@@ -177,12 +236,13 @@ function takeAnswer(payload) {
   if (shown.answers.some((a) => a.participant === payload.id && a.run === run && a.fault_id === payload.fault_id)) return
   const truth = host.kinds[payload.fault_id] ?? null
   const answer = {
-    who: String(payload.name || 'Viewer').slice(0, 40), participant: payload.id, session: session.code, run, fault_id: payload.fault_id,
+    who: nameOf(payload.id, payload.name), participant: payload.id, session: session.code, run, fault_id: payload.fault_id,
     truth, answer: payload.answer.slice(0, 60), correct: truth !== null && payload.answer === truth,
     response_ms: Math.max(0, Math.round(Number(payload.response_ms) || 0)),
     actions: Array.isArray(payload.actions) ? payload.actions.slice(0, 200) : [], answered_at: payload.answered_at || new Date().toISOString(),
   }
   show({ answers: [...shown.answers, answer] })
+  sendGame()
   if (session.logged) {
     cloud.from('session_responses').insert({
       session_id: session.id, participant_id: answer.participant, name: answer.who, run, fault_no: answer.fault_id, fault: truth,
@@ -196,8 +256,8 @@ async function sendSnapshot() {
   const channel = host.channel
   if (!channel) return
   const head = host.head
-  send('snap', { head, ended: !host.live, cams: host.cams, alarm: host.alarm ? { id: host.alarm.id } : null })
-  if (!head) return
+  send('snap', { head, ended: !host.live, cams: host.cams, alarm: host.alarm ? { id: host.alarm.id, end_t: host.alarm.end_t } : null })
+  if (!head) { sendGame(); return }
   host.snapping = true // frames wait: the run so far goes first
   try {
   const rows = host.ring.slice()
@@ -207,8 +267,20 @@ async function sendSnapshot() {
     send('snap_rows', { run: head.run, rows: rows.slice(i, i + CHUNK) })
   }
   await sleep(CHUNK_MS)
-  if (host.channel === channel) send('snap_end', { run: head.run })
+  if (host.channel === channel) { send('snap_end', { run: head.run }); sendGame() }
   } finally { host.snapping = false }
+}
+
+// Two viewers who type the same name are told apart (pepe, pepe 2); one who comes back keeps its own
+function nameOf(id, typed) {
+  const base = String(typed || 'Viewer').trim().slice(0, 40) || 'Viewer'
+  const had = host.names.get(id)
+  if (had && (had === base || had.startsWith(`${base} `))) return had
+  const taken = new Set([...host.names].filter(([other]) => other !== id).map(([, name]) => name))
+  let name = base
+  for (let n = 2; taken.has(name); n += 1) name = `${base} ${n}`
+  host.names.set(id, name)
+  return name
 }
 
 function readViewers() {
@@ -216,7 +288,7 @@ function readViewers() {
   if (!channel) return
   const now = new Map()
   for (const metas of Object.values(channel.presenceState())) {
-    for (const meta of metas) if (!meta.host && meta.id) now.set(meta.id, String(meta.name || 'Viewer'))
+    for (const meta of metas) if (!meta.host && meta.id) now.set(meta.id, nameOf(meta.id, meta.name))
   }
   const session = host.session
   if (session?.logged) {
@@ -227,6 +299,7 @@ function readViewers() {
   host.known = now
   host.peak = Math.max(host.peak, now.size)
   show({ viewers: [...now.values()].sort((a, b) => a.localeCompare(b)) })
+  sendGame()
 }
 
 export async function startShare() {
@@ -266,6 +339,7 @@ export async function startShare() {
   host.session = session
   host.channel = channel
   host.known = new Map()
+  host.names = new Map()
   host.peak = 0
   host.pending = []
   host.timer = setInterval(sendRows, SEND_MS)
@@ -319,7 +393,7 @@ function participantId(code) {
  */
 export function watchSession(code, name, { sessionId = null, onStatus = () => {} } = {}) {
   const me = participantId(code)
-  const feed = { onmessage: null, answer: () => {}, close: () => {} }
+  const feed = { me, onmessage: null, answer: () => {}, close: () => {} }
   const emit = (msg) => feed.onmessage?.(msg)
   let run = null
   let lastT = -Infinity
@@ -352,6 +426,7 @@ export function watchSession(code, name, { sessionId = null, onStatus = () => {}
   channel.on('broadcast', { event: 'camera' }, ({ payload }) => { if (synced && payload.run === run) emit({ camera: payload.camera, cam: payload.cam }) })
   channel.on('broadcast', { event: 'alarm' }, ({ payload }) => { if (synced && payload.run === run) emit({ alarm: payload.alarm }) })
   channel.on('broadcast', { event: 'closed' }, () => { closed = true; status() })
+  channel.on('broadcast', { event: 'game' }, ({ payload }) => emit({ game: payload }))
   channel.on('broadcast', { event: 'snap' }, ({ payload }) => {
     if (synced) return // another viewer's snapshot
     if (!payload.head) { synced = true; early = []; return } // the host has no run yet: its head comes when it starts one

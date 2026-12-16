@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import GameFrame from './GameFrame.jsx'
 import PlaybackTwin from './PlaybackTwin.jsx'
 import { fixCharts } from './TwinCharts.jsx'
 import { findSession, watchSession } from '../share.js'
@@ -24,13 +25,15 @@ const PROBLEM = {
 
 /** A shared session seen through its link (?s=CODE): type a name, then the host's dashboard, view only. */
 export default function Spectator({ code }) {
-  const [name, setName] = useState(() => { try { return localStorage.getItem(NAME_KEY) || '' } catch { return '' } })
+  // The name this tab used in this session comes first (a reload must not take another tab's name), then the last one typed
+  const [name, setName] = useState(() => { try { return sessionStorage.getItem(`${NAME_KEY}-${code}`) || localStorage.getItem(NAME_KEY) || '' } catch { return '' } })
   const [found, setFound] = useState(null)
   const [feed, setFeed] = useState(null)
   const [status, setStatus] = useState({ hostOn: false, viewers: 0, closed: false })
   const [live, setLive] = useState(false)
   const [view, setView] = useState('twin')
   const [fredOn, setFredOn] = useState(false)
+  const [game, setGame] = useState(null)
 
   useEffect(() => {
     let cancel = false
@@ -49,7 +52,7 @@ export default function Spectator({ code }) {
     event.preventDefault()
     const who = name.trim().slice(0, 40)
     if (!who || !found || problem) return
-    try { localStorage.setItem(NAME_KEY, who) } catch { /* storage unavailable */ }
+    try { localStorage.setItem(NAME_KEY, who); sessionStorage.setItem(`${NAME_KEY}-${code}`, who) } catch { /* storage unavailable */ }
     setFeed(watchSession(code, who, { sessionId: found.id, onStatus: (next) => setStatus((current) => ({ ...current, ...next })) }))
   }
 
@@ -85,6 +88,7 @@ export default function Spectator({ code }) {
     <div className="playback">
       <main className="screen playback-stage">
         <div className="playback-twin-keep">
+          <GameFrame game={game} player={name.trim()}>
           <div className="view-tabbar shaded unified">
             <span className="twin-map-heading">
               <h1 className="twin-map-title">Digital Twin <span>&amp; Physical Device</span></h1>
@@ -108,9 +112,10 @@ export default function Spectator({ code }) {
           </div>
           <div className="twin-pane-row">
             <div className="twin-pane-main">
-              <PlaybackTwin watch={feed} view={shown} onView={setView} onFredOn={setFredOn} onRunning={setLive} />
+              <PlaybackTwin watch={feed} view={shown} onView={setView} onFredOn={setFredOn} onRunning={setLive} onGame={setGame} />
             </div>
           </div>
+          </GameFrame>
         </div>
       </main>
     </div>

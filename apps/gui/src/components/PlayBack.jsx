@@ -16,6 +16,7 @@ import SettingsView from './SettingsView.jsx'
 import { RunTwinBadge } from './TwinVersion.jsx'
 import OrionSignIn from './OrionSignIn.jsx'
 import ShareButton from './ShareButton.jsx'
+import GameFrame from './GameFrame.jsx'
 
 const APP_VIEWS = CHART_VIEWS.filter((item) => item.id !== 'failure')
 import DiameterGauge, { hasDiameter } from './DiameterGauge.jsx'
@@ -563,6 +564,7 @@ export default function PlayBack() {
   // Tester view: the Digital Twin pane as a viewer of a shared session sees it, on this computer (no Failure, no controls,
   // no other panes), to hand the screen to someone after queueing the failures
   const [tester, setTester] = useState(false)
+  const [game, setGame] = useState(null)
   const twinTabs = TWIN_TABS.filter((item) => (fredOn || !FRED_ONLY.includes(item.id)) && !(tester && item.id === 'failure'))
   const shownTwinView = twinTabs.some((item) => item.id === twinView) ? twinView : 'twin'
   if (pane === 'modelation' && !mapOpened) setMapOpened(true)
@@ -746,6 +748,7 @@ export default function PlayBack() {
           />
         )}
         <div className="playback-twin-keep" hidden={pane !== 'twin'}>
+          <GameFrame game={game} player="Tester" off={!tester}>
           {/* One bar: title · view selector · Start/End · actions */}
           <div className="view-tabbar shaded unified">
             <span className="twin-map-heading">
@@ -774,11 +777,12 @@ export default function PlayBack() {
           </div>
           <div className="twin-pane-row">
           <div className="twin-pane-main">
-          <PlaybackTwin tester={tester} view={shownTwinView} onView={setTwinView} onFredOn={setFredOn} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
+          <PlaybackTwin tester={tester} view={shownTwinView} onView={setTwinView} onFredOn={setFredOn} onGame={setGame} barSlot={twinBarSlot} codeSlot={twinCodeSlot} rangeSlot={twinRangeSlot} />
           </div>
           {/* Charts code drawer lands here: right of the whole twin layout, under the bar */}
           <div className="twin-code-slot" ref={setTwinCodeSlot} />
           </div>
+          </GameFrame>
         </div>
         {pane === 'ai' && <AiView />}
         {pane === 'settings' && <SettingsView />}
