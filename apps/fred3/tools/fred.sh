@@ -90,7 +90,7 @@ watch_registration() {
 }
 
 orion_args() {
-    if [ -n "${FRED_ORION_PROFILE:-}" ]; then echo "-c $FRED_ORION_PROFILE --start"; else echo "--start"; fi
+    if [ -n "${FRED_ORION_PROFILE:-}" ]; then echo "--connection=$FRED_ORION_PROFILE --start"; else echo "--start"; fi
 }
 
 stop_bridge() {
